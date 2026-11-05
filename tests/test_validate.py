@@ -74,4 +74,6 @@ def test_registry_lookup_by_path_prefix():
     assert lookup_source(reg, "https://lemonde.fr/politique/x.html")["name"] == "Le Monde"
     assert lookup_source(reg, "https://bbc.com/russian/articles/x")["language"] == "ru"
     assert lookup_source(reg, "https://bbc.com/news/world-europe-1")["language"] == "en"
-    assert all(r["source_type"] in ("wire", "mainstream", "regional", "tabloid", "fringe") for r in reg.values())
+    from fimi.schema import SOURCE_TYPES
+    assert all(r["source_type"] in SOURCE_TYPES and r["source_type"] != "unknown" for r in reg.values())
+    assert len({(r["domain"], r["path_prefix"]) for r in reg.values()}) == len(reg)
