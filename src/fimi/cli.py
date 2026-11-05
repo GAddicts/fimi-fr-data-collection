@@ -45,6 +45,13 @@ def cmd_gdelt(args) -> int:
     return 0
 
 
+def cmd_exorde(args) -> int:
+    from .social.exorde import convert_dir
+    files = convert_dir(args.src, args.out, keep_pii=args.keep_pii, overwrite=args.overwrite)
+    print(f"wrote {len(files)} files under {args.out}/social/exorde")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="fimi")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -63,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--lang", help="comma-separated ISO codes, default all 8")
     g.add_argument("--out", default="data")
     g.set_defaults(func=cmd_gdelt)
+
+    e = sub.add_parser("exorde", help="convert Veronika's Exorde JSONL exports to Parquet")
+    e.add_argument("src", help="folder with *.jsonl.gz and MANIFEST.md, e.g. data/raw/fr")
+    e.add_argument("--out", default="data")
+    e.add_argument("--keep-pii", action="store_true", help="keep username, profile URL and location")
+    e.add_argument("--overwrite", action="store_true")
+    e.set_defaults(func=cmd_exorde)
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,

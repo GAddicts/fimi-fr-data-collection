@@ -55,11 +55,39 @@ requests as GDELT asks, and caches raw JSON under `data/raw/gdelt_doc/`, so a re
 resumes where it stopped. A full run is roughly 8 languages × 66 days ≈ 530+ requests,
 about an hour. Rows are URL-only (`text` empty) for C's fetch service to fill.
 
+## Veronika's social media data (Exorde)
+
+Her export goes in `data/raw/<lang>/` as the provider's `*.jsonl.gz` files plus
+`MANIFEST.md`. Never commit it: it has usernames. Convert it once:
+
+```bash
+fimi exorde data/raw/fr          # -> data/social/exorde/lang=<fr|en>/date=<day>/*.parquet
+```
+
+```python
+from fimi.social.exorde import load_posts
+posts = load_posts("data")       # one pyarrow table, duplicate URLs dropped
+```
+
+What the October 2026 cut holds (`data/raw/fr`, profiled 5 Nov):
+
+- 1,486,549 posts in 62 daily files, 1 to 31 Oct, in two halves: French (`local`, 750k)
+  and English (`en`, 737k). No other languages yet.
+- Social platforms only: X 50%, YouTube 14%, TikTok 13%, Threads 7%, Reddit 6%,
+  Instagram 5%, Bluesky 5%, plus 4chan and Mastodon. No news sites, so it does not
+  feed the article corpus; it is the side we match news against.
+- Volume peaks 17 to 20 Oct (232k posts on the 18th), in line with the protest timeline.
+- 22,589 rows (1.5%) repeat a URL; `load_posts` keeps the latest copy.
+- Topic labels mix cases (`Politics`/`politics`); the converter lowercases them.
+- Usernames are dropped by default (`--keep-pii` keeps them); `author` is already a hash.
+- Likes, followers and post type are missing for most rows, so don't build on engagement.
+
 ## Layout
 
 ```
 config/            source registry and keyword lists
 src/fimi/          schema, URL canonicalisation, validator, storage, CLI
 src/fimi/collectors/  one module per collector (gdelt_doc so far)
+src/fimi/social/      Veronika's social media data (exorde)
 tests/
 ```
