@@ -1,0 +1,20 @@
+domain,name,country,language,source_type,collection_method,found_by,status,notes
+reuters.com,Reuters,GB,en,wire,,A,candidate,
+apnews.com,Associated Press,US,en,wire,,A,candidate,
+afp.com,AFP,FR,fr,wire,,A,candidate,
+lemonde.fr,Le Monde,FR,fr,mainstream,,A,candidate,paywall: title + lead may be all we get
+lefigaro.fr,Le Figaro,FR,fr,mainstream,,A,candidate,
+liberation.fr,Libération,FR,fr,mainstream,,A,candidate,
+bbc.com,BBC,GB,multi,mainstream,,A,candidate,also BBC Russian and BBC Ukrainian
+theguardian.com,The Guardian,GB,en,mainstream,api,A,candidate,Guardian Open Platform API
+nytimes.com,The New York Times,US,en,mainstream,api,A,candidate,NYT Article Search API
+dw.com,Deutsche Welle,DE,multi,mainstream,,A,candidate,also DW Russian and DW Ukrainian
+spiegel.de,Der Spiegel,DE,de,mainstream,,A,candidate,
+faz.net,Frankfurter Allgemeine,DE,de,mainstream,,A,candidate,paywall
+elpais.com,El País,ES,es,mainstream,,A,candidate,
+corriere.it,Corriere della Sera,IT,it,mainstream,,A,candidate,paywall
+repubblica.it,la Repubblica,IT,it,mainstream,,A,candidate,
+wyborcza.pl,Gazeta Wyborcza,PL,pl,mainstream,,A,candidate,
+pravda.com.ua,Ukrainska Pravda,UA,uk,mainstream,,A,candidate,
+meduza.io,Meduza,LV,ru,mainstream,,A,candidate,independent Russian-language
+euronews.com,Euronews,FR,multi,mainstream,,A,candidate,one edition per language
