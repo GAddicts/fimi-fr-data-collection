@@ -256,3 +256,9 @@ def test_402_counts_as_refusal_and_empty_bodies_are_not_cached(tmp_path):
     assert c.get("https://x.example/a").skipped == "refused (HTTP 402)"
     b = c.get("https://x.example/b")
     assert not b.ok and not c.cache_path("https://x.example/b").exists()
+
+
+def test_sibling_editions_share_a_throttle():
+    from fimi.collectors.direct.collector import site_of
+    assert site_of("es.euronews.com") == site_of("euronews.com") == "euronews.com"
+    assert site_of("telegraph.co.uk") == "telegraph.co.uk" != site_of("dailymail.co.uk")

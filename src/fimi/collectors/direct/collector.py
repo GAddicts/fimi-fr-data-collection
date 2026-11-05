@@ -319,7 +319,7 @@ class DirectCollector:
         per-domain rate limit holds; different domains run in parallel."""
         by_domain: dict[str, list[Outlet]] = {}
         for o in outlets:
-            by_domain.setdefault(o.row["domain"].lower(), []).append(o)
+            by_domain.setdefault(site_of(o.row["domain"]), []).append(o)
 
         def run(domain: str, group: list[Outlet]) -> list[OutletReport]:
             client = OutletClient(domain, self.raw_get, cache_dir=self.out / "raw" / "direct",
@@ -351,6 +351,13 @@ NON_ARTICLE_SEGMENTS = re.compile(r"/(tags?|topics?|themes?|video|videos|replay|
                                   r"auteur|author|authors|page|search|recherche)(/|$)", re.I)
 NON_ARTICLE_HOSTS = ("video.", "videos.", "tv.", "podcast.", "podcasts.", "replay.")
 VIDEO_SUFFIX = re.compile(r"_VN\d+\.html$")  # BFMTV video pages
+
+
+def site_of(domain: str) -> str:
+    """Registrable domain, so es.euronews.com and euronews.com share one throttle."""
+    labels = domain.lower().split(".")
+    n = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "org", "net", "gov", "ac") else 2
+    return ".".join(labels[-n:])
 
 
 def is_article_url(url: str) -> bool:
