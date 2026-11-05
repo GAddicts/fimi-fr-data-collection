@@ -10,6 +10,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from .config import registry_domains
 from .schema import ARTICLE_SCHEMA, COLLECTION_METHODS, LANGUAGES, REQUIRED, SOURCE_TYPES
 from .urls import canonicalize_url, domain_of, make_doc_id
 
@@ -99,7 +100,7 @@ def validate_table(table: pa.Table, *, registry: dict | None = None, strict: boo
         rep.warnings.append(f"published_at: {nulls} rows without a date (timing analysis cannot use them)")
 
     if registry is not None:
-        unknown = sorted({r["source_domain"] for r in rows} - set(registry))
+        unknown = sorted({r["source_domain"] for r in rows} - registry_domains(registry))
         if unknown:
             msg = f"source_domain not in the source registry: {len(unknown)} domains, e.g. {_examples(unknown)}"
             (rep.errors if strict else rep.warnings).append(msg)

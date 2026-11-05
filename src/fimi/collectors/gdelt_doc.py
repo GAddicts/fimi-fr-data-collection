@@ -24,7 +24,7 @@ from typing import Callable, Iterator
 
 import requests
 
-from ..config import Keywords, load_keywords, load_registry
+from ..config import Keywords, load_keywords, load_registry, lookup_source
 from ..schema import make_record
 from ..storage import write_articles
 
@@ -165,7 +165,7 @@ class Collector:
                               title=a.get("title") or None, language=lang,
                               published_at=parse_seendate(a["seendate"]) if a.get("seendate") else None,
                               raw_path=str(raw), query_terms=terms)
-            src = self.registry.get(rec["source_domain"])
+            src = lookup_source(self.registry, rec["canonical_url"])
             if src:
                 rec["source_type"] = src.get("source_type") or "unknown"
                 rec["source_name"] = src.get("name") or None

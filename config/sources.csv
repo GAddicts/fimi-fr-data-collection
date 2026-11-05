@@ -1,20 +1,52 @@
-domain,name,country,language,source_type,collection_method,found_by,status,notes
-reuters.com,Reuters,GB,en,wire,,A,candidate,
-apnews.com,Associated Press,US,en,wire,,A,candidate,
-afp.com,AFP,FR,fr,wire,,A,candidate,
-lemonde.fr,Le Monde,FR,fr,mainstream,,A,candidate,paywall: title + lead may be all we get
-lefigaro.fr,Le Figaro,FR,fr,mainstream,,A,candidate,
-liberation.fr,Libération,FR,fr,mainstream,,A,candidate,
-bbc.com,BBC,GB,multi,mainstream,,A,candidate,also BBC Russian and BBC Ukrainian
-theguardian.com,The Guardian,GB,en,mainstream,api,A,candidate,Guardian Open Platform API
-nytimes.com,The New York Times,US,en,mainstream,api,A,candidate,NYT Article Search API
-dw.com,Deutsche Welle,DE,multi,mainstream,,A,candidate,also DW Russian and DW Ukrainian
-spiegel.de,Der Spiegel,DE,de,mainstream,,A,candidate,
-faz.net,Frankfurter Allgemeine,DE,de,mainstream,,A,candidate,paywall
-elpais.com,El País,ES,es,mainstream,,A,candidate,
-corriere.it,Corriere della Sera,IT,it,mainstream,,A,candidate,paywall
-repubblica.it,la Repubblica,IT,it,mainstream,,A,candidate,
-wyborcza.pl,Gazeta Wyborcza,PL,pl,mainstream,,A,candidate,
-pravda.com.ua,Ukrainska Pravda,UA,uk,mainstream,,A,candidate,
-meduza.io,Meduza,LV,ru,mainstream,,A,candidate,independent Russian-language
-euronews.com,Euronews,FR,multi,mainstream,,A,candidate,one edition per language
+domain,path_prefix,name,country,language,source_type,section_url,paywall,bot_protection,sheet_feed_tag,planned_method,found_by,status,flags
+reuters.com,,Reuters,GB,en,wire,https://www.reuters.com/world/europe/,no,datadome,,sitemap,A,candidate,
+apnews.com,,Associated Press,US,en,wire,https://apnews.com/hub/france,no,anti-bot,nice,gdelt,A,candidate,gdelt finds the URLs only; text still has to get past the site's bot protection
+afp.com,,AFP,FR,fr,wire,,yes,anti-bot,,gdelt,A,candidate,no public article pages or feed on afp.com; AFP copy reaches us via outlets that republish it; gdelt finds the URLs only; text still has to get past the site's bot protection
+lemonde.fr,,Le Monde,FR,fr,mainstream,https://www.lemonde.fr/societe/,yes,nice,,sitemap,A,candidate,
+lefigaro.fr,,Le Figaro,FR,fr,mainstream,https://www.lefigaro.fr/actualite-france,no,nice,nice,sitemap,A,candidate,paywall flag likely wrong: many Le Figaro articles are subscriber-only
+liberation.fr,,Liberation,FR,fr,mainstream,https://www.liberation.fr/societe/,yes,anti-bot,nice,gdelt,A,candidate,gdelt finds the URLs only; text still has to get past the site's bot protection
+francetvinfo.fr,,franceinfo,FR,fr,mainstream,https://www.francetvinfo.fr/france/,no,nice,nice,sitemap,A,candidate,
+france24.com,/fr,France 24 (FR),FR,fr,mainstream,https://www.france24.com/fr/france/,no,anti-bot,nice,gdelt,A,candidate,domain has a path; stored as domain + path_prefix; gdelt finds the URLs only; text still has to get past the site's bot protection
+leparisien.fr,,Le Parisien,FR,fr,regional,https://www.leparisien.fr/politique/,yes,anti-bot,nice,gdelt,A,candidate,type check: national daily with regional editions; regional or mainstream?; gdelt finds the URLs only; text still has to get past the site's bot protection
+ouest-france.fr,,Ouest-France,FR,fr,regional,https://www.ouest-france.fr/politique/,yes,anti-bot,nice,gdelt,A,candidate,gdelt finds the URLs only; text still has to get past the site's bot protection
+bfmtv.com,,BFMTV,FR,fr,mainstream,https://www.bfmtv.com/politique/,no,nice,nice,sitemap,A,candidate,
+bbc.com,,BBC News,GB,en,mainstream,https://www.bbc.com/news/world/europe,no,nice,nice,sitemap,A,candidate,
+theguardian.com,,The Guardian,GB,en,mainstream,https://www.theguardian.com/world/france,no,nice,nice,api,A,candidate,
+nytimes.com,,New York Times,US,en,mainstream,https://www.nytimes.com/section/world/europe,yes,anti-bot,,api,A,candidate,
+politico.eu,,Politico Europe,BE,en,mainstream,https://www.politico.eu/country/france/,no,cloudflare,nice,sitemap,A,candidate,
+france24.com,/en,France 24 (EN),FR,en,mainstream,https://www.france24.com/en/france/,no,anti-bot,nice,gdelt,A,candidate,domain has a path; stored as domain + path_prefix; gdelt finds the URLs only; text still has to get past the site's bot protection
+euronews.com,,Euronews (EN),FR,en,mainstream,https://www.euronews.com/news/europe,no,anti-bot,nice,sitemap,A,candidate,
+thelocal.fr,,The Local France,FR,en,regional,https://www.thelocal.fr/,yes,nice,nice,sitemap,A,candidate,
+ft.com,,Financial Times,GB,en,mainstream,https://www.ft.com/france,yes,anti-bot,nice,gdelt,A,candidate,hard paywall: expect title + lead only; gdelt finds the URLs only; text still has to get past the site's bot protection
+cnn.com,,CNN,US,en,mainstream,https://edition.cnn.com/world/europe,yes,nice,nice,sitemap,A,candidate,
+spiegel.de,,Der Spiegel,DE,de,mainstream,https://www.spiegel.de/thema/frankreich/,yes,nice,nice,sitemap,A,candidate,
+faz.net,,FAZ,DE,de,mainstream,https://www.faz.net/aktuell/politik/ausland/,yes,,nice,sitemap,A,candidate,bot_detection is blank
+zeit.de,,Die Zeit,DE,de,mainstream,https://www.zeit.de/thema/frankreich,yes,anti-bot,nice,gdelt,A,candidate,gdelt finds the URLs only; text still has to get past the site's bot protection
+sueddeutsche.de,,Suddeutsche Zeitung,DE,de,mainstream,https://www.sueddeutsche.de/thema/Frankreich,yes,nice,nice,sitemap,A,candidate,
+tagesschau.de,,Tagesschau,DE,de,mainstream,https://www.tagesschau.de/thema/frankreich,no,nice,nice,api,A,candidate,api: check the tagesschau.de API covers the needed date range
+dw.com,/de,DW (DE),DE,de,mainstream,https://www.dw.com/de/,no,akamai,nice,sitemap,A,candidate,domain has a path; stored as domain + path_prefix
+de.euronews.com,,Euronews (DE),FR,de,mainstream,https://de.euronews.com/,no,anti-bot,nice,gdelt,A,candidate,method differs from the other Euronews editions (gdelt vs sitemap) with the same bot label; gdelt finds the URLs only; text still has to get past the site's bot protection
+elpais.com,,El Pais,ES,es,mainstream,https://elpais.com/noticias/francia/,yes,anti-bot,nice,gdelt,A,candidate,gdelt finds the URLs only; text still has to get past the site's bot protection
+elmundo.es,,El Mundo,ES,es,mainstream,https://www.elmundo.es/internacional.html,no,nice,nice,sitemap,A,candidate,paywall flag likely wrong: El Mundo has premium (subscriber) articles
+rtve.es,,RTVE,ES,es,mainstream,https://www.rtve.es/noticias/internacional/,no,nice,nice,sitemap,A,candidate,
+es.euronews.com,,Euronews (ES),FR,es,mainstream,https://es.euronews.com/,no,anti-bot,nice,sitemap,A,candidate,
+corriere.it,,Corriere della Sera,IT,it,mainstream,https://www.corriere.it/esteri/,yes,nice,nice,sitemap,A,candidate,
+repubblica.it,,la Repubblica,IT,it,mainstream,https://www.repubblica.it/esteri/,yes,nice,nice,sitemap,A,candidate,
+ansa.it,,ANSA,IT,it,wire,https://www.ansa.it/sito/notizie/mondo/mondo.shtml,no,nice,nice,sitemap,A,candidate,
+ilfoglio.it,,Il Foglio,IT,it,mainstream,https://www.ilfoglio.it/esteri/,yes,cloudflare,nice,sitemap,A,candidate,
+it.euronews.com,,Euronews (IT),FR,it,mainstream,https://it.euronews.com/,no,anti-bot,nice,sitemap,A,candidate,
+wyborcza.pl,,Gazeta Wyborcza,PL,pl,mainstream,"https://wyborcza.pl/0,75399.html",yes,nice,nice,sitemap,A,candidate,
+rp.pl,,Rzeczpospolita,PL,pl,mainstream,https://www.rp.pl/swiat,yes,cloudflare,nice,sitemap,A,candidate,
+tvn24.pl,,TVN24,PL,pl,mainstream,https://tvn24.pl/swiat,no,nice,nice,sitemap,A,candidate,
+onet.pl,,Onet,PL,pl,mainstream,https://wiadomosci.onet.pl/swiat,no,nice,nice,sitemap,A,candidate,
+pap.pl,,PAP,PL,pl,wire,https://www.pap.pl/swiat,no,anti-bot,js,html,A,candidate,
+eurointegration.com.ua,,Європейська правда,UA,uk,mainstream,https://www.eurointegration.com.ua/,no,nice,nice,sitemap,A,candidate,
+pravda.com.ua,,Українська правда,UA,uk,mainstream,https://www.pravda.com.ua/,no,cloudflare,nice,sitemap,A,candidate,
+ukrinform.ua,,Укрінформ,UA,uk,wire,https://www.ukrinform.ua/rubric-world,no,nice,nice,sitemap,A,candidate,
+suspilne.media,,Суспільне,UA,uk,mainstream,https://suspilne.media/world/,no,cloudflare,nice,sitemap,A,candidate,
+nv.ua,,NV,UA,uk,mainstream,https://nv.ua/ukr/world.html,no,cloudflare,nice,sitemap,A,candidate,
+meduza.io,,Meduza,LV,ru,mainstream,https://meduza.io/,no,cloudflare,,sitemap,A,candidate,independent exile outlet (in scope per plan); type 'mainstream' hides that
+bbc.com,/russian,BBC Русская служба,GB,ru,mainstream,https://www.bbc.com/russian,no,nice,nice,sitemap,A,candidate,domain has a path; stored as domain + path_prefix; state-funded international broadcaster
+dw.com,/ru,DW (RU),DE,ru,mainstream,https://www.dw.com/ru/,no,akamai,nice,sitemap,A,candidate,domain has a path; stored as domain + path_prefix
+novayagazeta.eu,,Новая газета Европа,LV,ru,mainstream,https://novayagazeta.eu/europe,no,cloudflare,nice,sitemap,A,candidate,independent exile outlet (in scope per plan); type 'mainstream' hides that
+svoboda.org,,Радио Свобода,CZ,ru,mainstream,https://www.svoboda.org/,no,nice,nice,sitemap,A,candidate,US-funded international broadcaster (RFE/RL); type 'mainstream' hides that

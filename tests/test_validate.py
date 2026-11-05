@@ -63,3 +63,15 @@ def test_storage_layout_roundtrip(tmp_path):
     assert rel == ["articles/source_type=mainstream/date=2026-10-17/test.parquet",
                    "articles/source_type=mainstream/date=undated/test.parquet"]
     assert all(r.ok for r in validate_path(tmp_path))
+
+
+def test_registry_lookup_by_path_prefix():
+    from fimi.config import load_registry, lookup_source
+    reg = load_registry()
+    assert lookup_source(reg, "https://dw.com/ru/frantsiya/a-1")["name"] == "DW (RU)"
+    assert lookup_source(reg, "https://dw.com/de/frankreich/a-2")["name"] == "DW (DE)"
+    assert lookup_source(reg, "https://dw.com/en/x") is None
+    assert lookup_source(reg, "https://lemonde.fr/politique/x.html")["name"] == "Le Monde"
+    assert lookup_source(reg, "https://bbc.com/russian/articles/x")["language"] == "ru"
+    assert lookup_source(reg, "https://bbc.com/news/world-europe-1")["language"] == "en"
+    assert all(r["source_type"] in ("wire", "mainstream", "regional", "tabloid", "fringe") for r in reg.values())
