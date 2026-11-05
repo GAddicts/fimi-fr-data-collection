@@ -1,4 +1,4 @@
-"""Command line: ``fimi validate`` and ``fimi gdelt``."""
+"""Command line: ``fimi validate``, ``fimi gdelt``, ``fimi direct`` and ``fimi exorde``."""
 from __future__ import annotations
 
 import argparse
@@ -45,6 +45,27 @@ def cmd_gdelt(args) -> int:
     return 0
 
 
+def cmd_direct(args) -> int:
+    from .collectors.direct import DirectCollector, select_outlets
+    registry = load_registry(args.registry)
+    outlets = select_outlets(registry, keys=args.outlet.split(",") if args.outlet else None,
+                             statuses=args.status.split(",") if args.status else None,
+                             methods=args.method.split(",") if args.method else None)
+    if not outlets:
+        sys.exit("no outlets match; check --outlet/--status/--method against config/sources.csv")
+    end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    col = DirectCollector(args.out, registry=registry, max_sitemaps=args.max_sitemaps,
+                          max_articles=args.max_articles)
+    reports = col.collect(outlets, args.start, end, probe=args.probe, workers=args.workers)
+    print(f"{'outlet':28} {'method':10} {'window':>7} {'cands':>6} {'kept':>5} {'title':>5} {'refused':>7}  suggested")
+    for r in reports:
+        print(f"{r.key[:28]:28} {r.planned_method[:10]:10} {r.entries_in_window:7} {r.candidates:6} "
+              f"{r.relevant:5} {r.title_only:5} {r.refused:7}  {r.suggested_method}  {r.note[:60]}")
+    kind = "probe.csv" if args.probe else "report.csv"
+    print(f"\nreport: {args.out}/direct/{kind}")
+    return 0
+
+
 def cmd_exorde(args) -> int:
     from .social.exorde import convert_dir
     files = convert_dir(args.src, args.out, keep_pii=args.keep_pii, overwrite=args.overwrite)
@@ -70,6 +91,21 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--lang", help="comma-separated ISO codes, default all 8")
     g.add_argument("--out", default="data")
     g.set_defaults(func=cmd_gdelt)
+
+    d = sub.add_parser("direct", help="collect from outlet sites via robots.txt, news sitemaps and RSS")
+    d.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
+    d.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
+    d.add_argument("--outlet", help="comma-separated registry keys or domains, e.g. lemonde.fr,dw.com/ru")
+    d.add_argument("--status", help="comma-separated registry status values, e.g. candidate")
+    d.add_argument("--method", help="only outlets whose planned_method is one of these, e.g. sitemap,rss")
+    d.add_argument("--probe", action="store_true",
+                   help="find sitemaps/feeds and count candidates only; write data/direct/probe.csv")
+    d.add_argument("--max-sitemaps", type=int, default=400, help="sitemap files to read per outlet")
+    d.add_argument("--max-articles", type=int, default=3000, help="articles to fetch per outlet")
+    d.add_argument("--workers", type=int, default=6, help="domains crawled in parallel (1 req/s each)")
+    d.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
+    d.add_argument("--out", default="data")
+    d.set_defaults(func=cmd_direct)
 
     e = sub.add_parser("exorde", help="convert Veronika's Exorde JSONL exports to Parquet")
     e.add_argument("src", help="folder with *.jsonl.gz and MANIFEST.md, e.g. data/raw/fr")

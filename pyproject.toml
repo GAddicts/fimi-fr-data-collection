@@ -11,6 +11,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# fimi direct: sitemap/RSS parsing, robots.txt, article text extraction
+scrape = ["lxml>=5", "protego>=0.3", "trafilatura>=2.0"]
 
 [project.scripts]
 fimi = "fimi.cli:main"

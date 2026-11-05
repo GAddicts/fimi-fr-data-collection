@@ -1,0 +1,180 @@
+import datetime as dt
+
+import pyarrow.parquet as pq
+import pytest
+
+pytest.importorskip("trafilatura")
+pytest.importorskip("protego")
+
+from fimi.collectors.direct import feeds as F
+from fimi.collectors.direct.collector import DirectCollector, Outlet, select_outlets
+from fimi.collectors.direct.http import OutletClient
+from fimi.collectors.direct.match import Matcher
+from fimi.config import Keywords
+from fimi.validate import validate_path
+
+KW = {
+    "en": Keywords(("France", "French", "Macron", "Paris"), ("protest", "strike", "riots")),
+    "fr": Keywords(("France", "Macron", "Paris"), ("grève", "manifestation", "émeutes")),
+}
+
+BODY = " ".join(["Lorem ipsum dolor sit amet, consectetur adipiscing elit."] * 30)
+
+
+def article(title, extra=""):
+    return f"""<html><head><title>{title}</title></head><body><article><h1>{title}</h1>
+    <p>{extra}</p><p>{BODY}</p><p>{BODY}</p></article></body></html>"""
+
+
+SITE = {
+    "https://news.example/robots.txt": (200, "User-agent: *\nDisallow: /private/\n"
+                                       "Sitemap: https://news.example/sitemap-index.xml\n"),
+    "https://news.example/sitemap-index.xml": (200, """<?xml version="1.0"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://news.example/sitemap-2026-10.xml</loc><lastmod>2026-10-31T00:00:00Z</lastmod></sitemap>
+  <sitemap><loc>https://news.example/sitemap-2025-01.xml</loc><lastmod>2025-02-01T00:00:00Z</lastmod></sitemap>
+</sitemapindex>"""),
+    "https://news.example/sitemap-2026-10.xml": (200, """<?xml version="1.0"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+  <url><loc>https://news.example/world/macron-faces-protests?utm_source=x</loc>
+    <news:news><news:publication_date>2026-10-18T09:00:00+02:00</news:publication_date>
+    <news:title>Macron faces protests across France</news:title></news:news></url>
+  <url><loc>https://news.example/world/paris-fashion-week</loc><lastmod>2026-10-02</lastmod></url>
+  <url><loc>https://news.example/world/strike-paris-metro</loc><lastmod>2026-10-03</lastmod></url>
+  <url><loc>https://news.example/private/french-riots-memo</loc><lastmod>2026-10-04</lastmod></url>
+  <url><loc>https://news.example/world/french-strike-blocked</loc><lastmod>2026-10-05</lastmod></url>
+  <url><loc>https://news.example/world/old-french-protest</loc><lastmod>2026-08-05</lastmod></url>
+  <url><loc>https://elsewhere.example/french-protest</loc><lastmod>2026-10-05</lastmod></url>
+</urlset>"""),
+    "https://news.example/": (200, '<html><head><link rel="alternate" type="application/rss+xml" '
+                                   'href="/rss.xml"></head><body>home</body></html>'),
+    "https://news.example/rss.xml": (200, """<rss version="2.0"><channel>
+  <item><title>French riots spread</title><link>https://news.example/world/french-riots-spread</link>
+  <pubDate>Mon, 19 Oct 2026 10:00:00 GMT</pubDate></item></channel></rss>"""),
+    "https://news.example/world/macron-faces-protests?utm_source=x": (200, article(
+        "Macron faces protests across France", "Thousands joined the protest in Paris.")),
+    "https://news.example/world/strike-paris-metro": (200, article(
+        "Metro strike", "The strike stopped the metro, but this text never names the country.")),
+    "https://news.example/world/french-strike-blocked": (403, "Forbidden"),
+    "https://news.example/world/french-riots-spread": (200, article(
+        "French riots spread", "Riots spread from Paris to Lyon.")),
+}
+
+
+class FakeWeb:
+    def __init__(self, site):
+        self.site, self.calls = site, []
+
+    def __call__(self, url, timeout):
+        self.calls.append(url)
+        status, body = self.site.get(url, (404, "not found"))
+        return status, body.encode(), {"Content-Type": "text/html"}
+
+
+REGISTRY_ROW = {"domain": "news.example", "path_prefix": "", "name": "Example News", "country": "GB",
+                "language": "en", "source_type": "mainstream", "section_url": "", "planned_method": "sitemap",
+                "status": "candidate", "is_validation_set": "no"}
+
+
+@pytest.fixture
+def run(tmp_path):
+    web = FakeWeb(SITE)
+    reg = {"news.example": REGISTRY_ROW}
+    col = DirectCollector(tmp_path, raw_get=web, keywords=KW, registry=reg, interval=0)
+    reports = col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    return tmp_path, web, reports[0]
+
+
+def test_collects_relevant_articles_and_validates(run):
+    out, web, rep = run
+    table = [r for f in sorted((out / "articles").rglob("*.parquet")) for r in pq.ParquetFile(f).read().to_pylist()]
+    by_url = {r["canonical_url"]: r for r in table}
+    full = by_url["https://news.example/world/macron-faces-protests"]
+    assert "Thousands joined the protest" in full["text"]
+    assert full["collection_method"] == "sitemap"
+    assert full["published_at"] == dt.datetime(2026, 10, 18, 7, tzinfo=dt.timezone.utc)
+    assert set(full["query_terms"]) >= {"Macron", "protest"}
+    rss = by_url["https://news.example/world/french-riots-spread"]
+    assert rss["collection_method"] == "rss" and rss["text"]
+    # refused page with a matching slug but no title stays out; nothing from other hosts or old dates
+    assert "https://news.example/world/french-strike-blocked" not in by_url
+    assert not any("elsewhere" in u or "old-french" in u for u in by_url)
+    # a place term only in the slug is not enough: the title or text has to name it
+    assert "https://news.example/world/strike-paris-metro" not in by_url
+    assert rep.not_relevant >= 1
+    assert all(r.ok for r in validate_path(out / "articles"))
+    assert rep.refused == 1 and rep.suggested_method == "sitemap"
+
+
+def test_obeys_robots_and_skips_old_sitemaps(run):
+    out, web, rep = run
+    assert not any("/private/" in c for c in web.calls)
+    assert "https://news.example/sitemap-2025-01.xml" not in web.calls
+    assert rep.robots == "HTTP 200"
+
+
+def test_rerun_uses_cache(tmp_path):
+    reg = {"news.example": REGISTRY_ROW}
+    first = FakeWeb(SITE)
+    DirectCollector(tmp_path, raw_get=first, keywords=KW, registry=reg, interval=0).collect(
+        [Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    second = FakeWeb(SITE)
+    DirectCollector(tmp_path, raw_get=second, keywords=KW, registry=reg, interval=0).collect(
+        [Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    # only pages that failed the first time (403, 404) are asked again
+    article_calls = [c for c in second.calls if "/world/" in c and not c.endswith(("blocked", "fashion-week"))]
+    assert article_calls == []
+
+
+def test_probe_fetches_no_articles(tmp_path):
+    web = FakeWeb(SITE)
+    col = DirectCollector(tmp_path, raw_get=web, keywords=KW, registry={"news.example": REGISTRY_ROW}, interval=0)
+    rep = col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), probe=True)[0]
+    assert not any("/world/" in c for c in web.calls)
+    # foreign outlet: a place or topic term in the title/slug is enough to be a candidate
+    assert rep.candidates == 6 and (tmp_path / "direct" / "probe.csv").exists()
+
+
+def test_robots_unreachable_means_no_crawl():
+    web = FakeWeb({"https://x.example/robots.txt": (503, "down")})
+    c = OutletClient("x.example", web, interval=0)
+    assert c.get("https://x.example/a").skipped == "robots.txt"
+
+
+def test_stops_after_repeated_refusals():
+    site = {"https://x.example/robots.txt": (404, "")} | {f"https://x.example/{i}": (403, "no") for i in range(5)}
+    web = FakeWeb(site)
+    c = OutletClient("x.example", web, interval=0)
+    for i in range(5):
+        c.get(f"https://x.example/{i}")
+    assert c.stopped and len([u for u in web.calls if "robots" not in u]) == 3
+
+
+def test_matcher_accents_prefixes_and_domestic_rule():
+    m = Matcher(KW["fr"])
+    assert m.terms("Les GREVES à Paris") == (["Paris"], ["grève"])
+    assert m.candidate(None, "https://lemonde.fr/2026/10/18/greve-generale_1.html", domestic=True)
+    assert not m.candidate("Macron à Paris", "https://lemonde.fr/x", domestic=True)
+    assert m.candidate("Macron à Paris", "https://lesoir.be/x", domestic=False)
+    assert m.relevant("Émeutes", "à Paris hier") == ["Paris", "émeutes"]
+
+
+def test_sitemap_child_window():
+    s, e = dt.date(2026, 9, 1), dt.date(2026, 11, 5)
+    assert F.child_in_window("https://a/sitemap-2026-09.xml", None, s, e)
+    assert not F.child_in_window("https://a/sitemap-2026-08.xml", None, s, e)
+    assert not F.child_in_window("https://a/2026/08/31.xml", None, s, e)
+    assert not F.child_in_window("https://a/s.xml", dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc), s, e)
+    assert F.child_in_window("https://a/sitemap-articles-3.xml", None, s, e)
+
+
+def test_path_prefix_outlets_only_take_their_edition():
+    o = Outlet({**REGISTRY_ROW, "domain": "dw.com", "path_prefix": "/ru"})
+    assert o.owns("https://www.dw.com/ru/frantsiia/a-1") and not o.owns("https://www.dw.com/de/x/a-1")
+
+
+def test_select_outlets_from_registry():
+    from fimi.config import load_registry
+    reg = load_registry()
+    picked = select_outlets(reg, keys=["lemonde.fr", "dw.com/ru"])
+    assert {o.key for o in picked} == {"lemonde.fr", "dw.com/ru"}

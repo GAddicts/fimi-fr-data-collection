@@ -39,3 +39,48 @@ in `config/sources.csv`:
 - Run the browser on the same machine (and IP) for the whole crawl; sessions
   tied to one IP are less likely to be challenged.
 - Record a flow once with `playwright codegen <url>` and turn it into the collector.
+
+## The direct collector (`fimi direct`)
+
+```bash
+uv pip install -e '.[scrape]'
+fimi -v direct --probe                       # all outlets: find sitemaps/feeds, count candidates
+fimi -v direct --outlet lemonde.fr,dw.com/ru # collect two outlets, 1 Sep to today
+fimi -v direct --method sitemap,rss --status candidate
+fimi validate data/articles
+```
+
+What it does per outlet (`src/fimi/collectors/direct/`):
+
+1. Reads `robots.txt` and obeys it for our name (`iasa-bd-france-fimi`) and for `*`,
+   including `Crawl-delay`. If `robots.txt` is unreachable or refused, it does not crawl
+   the outlet at all (RFC 9309).
+2. Takes the sitemaps `robots.txt` lists (news sitemaps first), or tries the usual paths,
+   and the RSS/Atom feeds the homepage or section page advertises.
+3. Walks sitemap indexes, opening only children whose `lastmod` or dated URL can fall in
+   the window, newest first, up to `--max-sitemaps` files.
+4. Keeps entries in the window whose title or URL slug matches `config/keywords.toml`.
+   French outlets need a topic term (they mention France all the time); foreign outlets
+   need a place or topic term.
+5. Fetches each candidate at 1 request/s per domain, extracts text with trafilatura and
+   keeps it only if the title + text has a place term AND a topic term.
+6. A refused page (401/403/429) with a matching title from the sitemap or feed is kept as
+   a title-only row (`text` empty). After 3 refusals in a row it stops asking that outlet.
+
+Raw responses are cached gzipped under `data/raw/direct/<domain>/`, so reruns resume.
+Each run writes `data/direct/report.csv` (or `probe.csv`) with one row per outlet:
+what robots.txt said, sitemaps and feeds found, entries in the window, candidates,
+kept, title-only, refused, and a `suggested_method` for the registry.
+
+It identifies itself with an honest User-Agent and does not impersonate a browser.
+
+### Scrapling
+
+We looked at [Scrapling](https://github.com/D4Vinci/Scrapling) (v0.5.1). Its main
+strengths are the stealth fetchers: curl_cffi with a browser TLS fingerprint, and a
+patched browser that can solve Cloudflare Turnstile. Those are exactly the bot-protection
+workarounds the team has not agreed to, so the collector does not use them. The rest of
+what we need from it (robots.txt via protego, a sitemap spider) is thin, and its sitemap
+spider drops `lastmod` and `news:title`, which we need to filter by date and keyword
+before fetching. If the team decides to allow browser-like fetching for the anti-bot
+outlets, Scrapling is a reasonable backend to plug into `http.RawGet`.
