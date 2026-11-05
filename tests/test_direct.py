@@ -262,3 +262,30 @@ def test_sibling_editions_share_a_throttle():
     from fimi.collectors.direct.collector import site_of
     assert site_of("es.euronews.com") == site_of("euronews.com") == "euronews.com"
     assert site_of("telegraph.co.uk") == "telegraph.co.uk" != site_of("dailymail.co.uk")
+
+
+def test_more_non_article_urls_and_language_editions():
+    from fimi.collectors.direct.collector import is_article_url, other_language_edition
+    assert not is_article_url("https://www.bfmtv.com/police/greve_VN-202610050086.html")
+    assert not is_article_url("https://www.france24.com/fr/vid%C3%A9o/20261018-greve")
+    assert not is_article_url("https://www.rfi.fr/ru/%D0%B2%D0%B8%D0%B4%D0%B5%D0%BE/x")
+    assert not is_article_url("https://www.zdfheute.de/thema/frankreich-100.html")
+    aa = Outlet({**REGISTRY_ROW, "domain": "aa.com.tr", "language": "en"})
+    assert other_language_edition("https://www.aa.com.tr/sq/bota/x/1", aa)
+    assert not other_language_edition("https://www.aa.com.tr/en/europe/x/1", aa)
+    assert not other_language_edition("https://www.aa.com.tr/world/x", aa)
+
+
+def test_keeps_time_of_day_from_sitemap(tmp_path):
+    site = dict(SITE)
+    url = "https://news.example/2026/10/18/macron-faces-protests"
+    site["https://news.example/sitemap-2026-10.xml"] = (200, f"""<?xml version="1.0"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{url}</loc><lastmod>2026-10-18T09:30:00Z</lastmod></url></urlset>""")
+    site[url] = (200, article("Macron faces protests", "Protest after protest in Paris."))
+    col = DirectCollector(tmp_path, raw_get=FakeWeb(site), keywords=KW,
+                          registry={"news.example": REGISTRY_ROW}, interval=0)
+    col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
+    row = next(r for r in rows if r["url"] == url)
+    assert row["published_at"] == dt.datetime(2026, 10, 18, 9, 30, tzinfo=dt.timezone.utc)

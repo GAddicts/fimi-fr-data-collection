@@ -27,7 +27,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from ...config import Keywords, load_keywords, load_registry, lookup_source, registry_key
 from ...schema import make_record
@@ -219,7 +219,8 @@ class DirectCollector:
         for e in entries:
             if not outlet.owns(e.url) or not _in_window(e.published_at, start, end):
                 continue
-            if not is_article_url(e.url) or not _in_window(F.url_date(e.url), start, end):
+            if not is_article_url(e.url) or not _in_window(F.url_date(e.url), start, end) \
+                    or other_language_edition(e.url, outlet):
                 continue
             rep.entries_in_window += 1
             rep.entries_undated += e.published_at is None
@@ -248,8 +249,12 @@ class DirectCollector:
             # The page's own date wins: sitemap lastmod often means "last updated".
             # A date in the URL beats both, since it is set at publication.
             published = F.url_date(e.url) or (art.published_at if art else None) or e.published_at
-            if F.url_date(e.url) and art and art.published_at and art.published_at.date() == F.url_date(e.url).date():
-                published = art.published_at  # same day: keep the page's time of day
+            # URL and page dates are often day-only; keep a real time of day from the
+            # sitemap/feed or the page when it falls on the same day
+            for t in (e.published_at, art.published_at if art else None):
+                if t and published and t.date() == published.date() and t.time() != dt.time():
+                    published = t
+                    break
             if not _in_window(published, *self._window):
                 rep.out_of_window += 1
                 continue
@@ -347,10 +352,13 @@ class DirectCollector:
         return path
 
 
-NON_ARTICLE_SEGMENTS = re.compile(r"/(tags?|topics?|themes?|video|videos|replay|replays|podcast|podcasts|live-tv|direct-tv|"
+NON_ARTICLE_SEGMENTS = re.compile(r"/(tags?|topics?|themes?|thema|dossiers?|video|videos|vidéos?|видео|відео|wideo|"
+                                  r"replay|replays|podcast|podcasts|live-tv|direct-tv|"
                                   r"auteur|author|authors|page|search|recherche)(/|$)", re.I)
+LANGS = ("fr", "en", "de", "es", "it", "pl", "uk", "ru", "sq", "ba", "bs", "hr", "sr", "tr", "ar", "fa", "pt", "nl",
+         "ro", "hu", "cs", "sk", "el", "bg", "zh", "ja", "ko", "kk", "az", "ka", "mk", "ua")
 NON_ARTICLE_HOSTS = ("video.", "videos.", "tv.", "podcast.", "podcasts.", "replay.")
-VIDEO_SUFFIX = re.compile(r"_VN\d+\.html$")  # BFMTV video pages
+VIDEO_SUFFIX = re.compile(r"_VN-?\d+\.html$")  # BFMTV video pages: _VN-202610050086.html
 
 
 def site_of(domain: str) -> str:
@@ -366,10 +374,18 @@ def is_article_url(url: str) -> bool:
     host = (parts.hostname or "").lower()
     if host.startswith(NON_ARTICLE_HOSTS):
         return False
-    path = parts.path
+    path = unquote(parts.path)
     if path in ("", "/") or NON_ARTICLE_SEGMENTS.search(path) or VIDEO_SUFFIX.search(path):
         return False
     return True
+
+
+def other_language_edition(url: str, outlet: "Outlet") -> bool:
+    """True for /sq/... on an English outlet: a different language edition of the same site."""
+    if outlet.prefix:
+        return False  # owns() already restricts the outlet to its edition
+    first = unquote(urlsplit(url).path).strip("/").split("/", 1)[0].lower()
+    return first in LANGS and first != outlet.language and not (first == "ua" and outlet.language == "uk")
 
 
 def clean_title(title: str | None, outlet: Outlet) -> str | None:
