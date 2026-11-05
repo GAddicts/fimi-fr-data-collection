@@ -119,11 +119,12 @@ def parse(body: bytes) -> Parsed:
 
 def feed_links(page_html: str, base_url: str) -> list[str]:
     """RSS/Atom feeds a page advertises with ``<link rel="alternate">``."""
+    page_html = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", page_html)
     try:
         doc = lxml_html.fromstring(page_html, base_url=base_url)
+        doc.make_links_absolute(base_url)
     except (etree.ParserError, ValueError):
         return []
-    doc.make_links_absolute(base_url)
     out = []
     for link in doc.xpath('//link[@rel="alternate"][@href]'):
         if re.search(r"(rss|atom)\+xml", link.get("type") or ""):

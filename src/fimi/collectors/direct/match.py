@@ -55,7 +55,17 @@ class Matcher:
         place, topic = self.terms(f"{title or ''} {slug_text(url)}")
         return bool(topic) if domestic else bool(place or topic)
 
-    def relevant(self, *texts: str | None) -> list[str] | None:
-        """Matched terms if the text has a place term AND a topic term, else None."""
-        place, topic = self.terms(" ".join(t for t in texts if t))
-        return place + topic if place and topic else None
+    def relevant(self, title: str | None, text: str | None = None) -> list[str] | None:
+        """Matched terms if title + text has a place term AND a topic term, else None.
+
+        With body text, the topic also has to be more than a passing mention: a
+        topic term in the title, or topic terms at least twice in the text. That
+        drops e.g. a tennis report from Paris with one aside about a strike.
+        """
+        place, topic = self.terms(f"{title or ''} {text or ''}")
+        if not (place and topic):
+            return None
+        if text is not None and not self.terms(title or "")[1]:
+            if len(self._topic.findall(normalize(text))) < 2:
+                return None
+        return place + topic

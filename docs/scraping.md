@@ -63,7 +63,11 @@ What it does per outlet (`src/fimi/collectors/direct/`):
    French outlets need a topic term (they mention France all the time); foreign outlets
    need a place or topic term.
 5. Fetches each candidate at 1 request/s per domain, extracts text with trafilatura and
-   keeps it only if the title + text has a place term AND a topic term.
+   keeps it only if the title + text has a place term AND a topic term, and the topic is
+   more than a passing mention (a topic term in the title, or at least two in the text).
+   Pages under 300 characters of text (video pages, stubs) are treated as title-only.
+   Undated sitemap entries take the page's own date; rows still outside the window are dropped.
+   Outlet suffixes like " - EFE" or " | Niezalezna.pl" are cut from titles.
 6. A refused page (401/403/429) with a matching title from the sitemap or feed is kept as
    a title-only row (`text` empty). After 3 refusals in a row it stops asking that outlet.
 

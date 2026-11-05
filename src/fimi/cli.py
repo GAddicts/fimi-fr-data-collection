@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--method", help="only outlets whose planned_method is one of these, e.g. sitemap,rss")
     d.add_argument("--probe", action="store_true",
                    help="find sitemaps/feeds and count candidates only; write data/direct/probe.csv")
-    d.add_argument("--max-sitemaps", type=int, default=400, help="sitemap files to read per outlet")
+    d.add_argument("--max-sitemaps", type=int, default=1000, help="sitemap files to read per outlet")
     d.add_argument("--max-articles", type=int, default=3000, help="articles to fetch per outlet")
     d.add_argument("--workers", type=int, default=6, help="domains crawled in parallel (1 req/s each)")
     d.add_argument("--registry", help="source registry CSV (default config/sources.csv)")

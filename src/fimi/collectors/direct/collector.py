@@ -22,6 +22,7 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import logging
+import re
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -34,7 +35,7 @@ from ...storage import write_articles
 from ...urls import canonicalize_url
 from . import feeds as F
 from .http import OutletClient, Page, RawGet, host_of, requests_get
-from .match import Matcher
+from .match import Matcher, normalize
 
 log = logging.getLogger(__name__)
 UTC = dt.timezone.utc
@@ -63,6 +64,7 @@ class OutletReport:
     relevant: int = 0
     title_only: int = 0
     not_relevant: int = 0
+    out_of_window: int = 0
     refused: int = 0
     robots_disallowed: int = 0
     errors: int = 0
@@ -118,8 +120,8 @@ def _in_window(d: dt.datetime | None, start: dt.date, end: dt.date) -> bool:
 
 class DirectCollector:
     def __init__(self, out: str | Path, *, raw_get: RawGet | None = None, keywords: dict | None = None,
-                 registry: dict | None = None, max_sitemaps: int = 400, max_articles: int = 3000,
-                 interval: float = 1.0):
+                 registry: dict | None = None, max_sitemaps: int = 1000, max_articles: int = 3000,
+                 interval: float = 1.0, min_chars: int = 300):
         self.out = Path(out)
         self.raw_get = raw_get or requests_get()
         self.keywords: dict[str, Keywords] = keywords or load_keywords()
@@ -127,6 +129,8 @@ class DirectCollector:
         self.max_sitemaps = max_sitemaps
         self.max_articles = max_articles
         self.interval = interval
+        self.min_chars = min_chars
+        self._window = (dt.date(2026, 9, 1), dt.date.today())
 
     # ---- discovery -------------------------------------------------------
     def discover(self, outlet: Outlet, client: OutletClient, rep: OutletReport) -> tuple[list[str], list[str]]:
@@ -170,8 +174,9 @@ class DirectCollector:
                         break
         feed_urls = [u for u in dict.fromkeys(feed_urls) if not ("comments" in u.lower())]
         rep.sitemaps, rep.feeds = len(sitemaps), len(feed_urls)
-        disallow_all = not rp.can_fetch(f"https://{hosts[0]}{outlet.prefix}/some-article", "*")
-        if disallow_all:
+        if not status or status >= 500 or status in (401, 403, 429):
+            rep.note = f"robots.txt {'unreachable' if not status else f'returned HTTP {status}'}; not crawled"
+        elif not rp.can_fetch(f"https://{hosts[0]}{outlet.prefix}/some-article", "*"):
             rep.note = "robots.txt disallows article paths for generic crawlers"
         return sitemaps, feed_urls
 
@@ -234,8 +239,14 @@ class DirectCollector:
         for e in cands:
             page: Page = client.get(e.url)
             art = extract(page.text(), e.url) if page.ok else None
-            title = (art.title if art else None) or e.title
+            title = clean_title((art.title if art else None) or e.title, outlet)
+            # undated sitemap entries take the page's own date
             published = e.published_at or (art.published_at if art else None)
+            if not _in_window(published, *self._window):
+                rep.out_of_window += 1
+                continue
+            if art and art.text and len(art.text) < self.min_chars:
+                art.text = None  # video pages and stubs: keep as title-only if the title matches
             if art and art.text:
                 rep.fetched += 1
                 terms = matcher.relevant(title, art.text)
@@ -277,6 +288,7 @@ class DirectCollector:
                 if page.ok:
                     entries += [F.Entry(e.url, e.published_at, e.title, e.language, "rss")
                                 for e in F.parse(page.body).entries]
+            self._window = (start, end)
             cands = self.candidates(outlet, entries, start, end, rep)
             if not probe and cands:
                 recs = self.to_records(outlet, cands, client, rep)
@@ -325,6 +337,26 @@ class DirectCollector:
             for r in reports:
                 w.writerow(asdict(r))
         return path
+
+
+def clean_title(title: str | None, outlet: Outlet) -> str | None:
+    """Drop a trailing " - EFE" / " | Niezalezna.pl" / " - Notizie - Ansa.it" outlet suffix."""
+    if not title:
+        return title
+    names = {normalize(n) for n in (outlet.row.get("name") or "", outlet.row["domain"],
+                                    outlet.row["domain"].rsplit(".", 1)[0]) if n}
+    parts = re.split(r"\s+[|\-–—]\s+", title.strip())
+
+    def is_outlet(seg: str) -> bool:
+        n = normalize(seg)
+        return n in names or any(len(x) > 3 and x in n for x in names)
+
+    if len(parts) > 1 and is_outlet(parts[-1]):
+        parts.pop()
+        # a section label left before the outlet name: "... - Notizie - Ansa.it"
+        if len(parts) > 1 and len(parts[-1].split()) == 1 and len(parts[-1]) <= 12:
+            parts.pop()
+    return " - ".join(parts)
 
 
 def suggest_method(rep: OutletReport) -> str:

@@ -178,3 +178,46 @@ def test_select_outlets_from_registry():
     reg = load_registry()
     picked = select_outlets(reg, keys=["lemonde.fr", "dw.com/ru"])
     assert {o.key for o in picked} == {"lemonde.fr", "dw.com/ru"}
+
+
+def test_relevance_needs_more_than_a_passing_topic_mention():
+    m = Matcher(KW["en"])
+    assert m.relevant("Berrettini advances in Paris", "He won in Paris. A strike delayed fans.") is None
+    assert m.relevant("Berrettini advances", "Paris: a strike, then another strike.")
+    assert m.relevant("Strike in Paris", "Long text.")
+
+
+def test_clean_title_drops_outlet_suffix():
+    from fimi.collectors.direct.collector import clean_title
+    ansa = Outlet({**REGISTRY_ROW, "domain": "ansa.it", "name": "ANSA"})
+    assert clean_title("Francia, sciopero in 260 città - Notizie - Ansa.it", ansa) == "Francia, sciopero in 260 città"
+    efe = Outlet({**REGISTRY_ROW, "domain": "efe.com", "name": "EFE"})
+    assert clean_title("Las protestas en Francia - EFE", efe) == "Las protestas en Francia"
+    nz = Outlet({**REGISTRY_ROW, "domain": "niezalezna.pl", "name": "niezalezna.pl"})
+    assert clean_title("Zamieszki we Francji | Niezalezna.pl", nz) == "Zamieszki we Francji"
+    assert clean_title("Paris - Lyon: strike", efe) == "Paris - Lyon: strike"
+
+
+def test_feed_links_survives_control_characters():
+    page = '<html><head>\x01<link rel="alternate" type="application/rss+xml" href="/rss"></head></html>'
+    assert F.feed_links(page, "https://rp.example/") == ["https://rp.example/rss"]
+
+
+def test_short_pages_become_title_only(tmp_path):
+    site = dict(SITE)
+    site["https://news.example/world/macron-faces-protests?utm_source=x"] = (
+        200, "<html><head><title>Macron faces protests</title></head><body><p>Watch the video.</p></body></html>")
+    col = DirectCollector(tmp_path, raw_get=FakeWeb(site), keywords=KW,
+                          registry={"news.example": REGISTRY_ROW}, interval=0)
+    col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
+    row = next(r for r in rows if "macron" in r["url"])
+    assert row["text"] is None and row["title"].startswith("Macron faces protests")
+
+
+def test_unreachable_robots_is_reported_as_such(tmp_path):
+    web = FakeWeb({"https://down.example/robots.txt": (502, "bad gateway")})
+    row = {**REGISTRY_ROW, "domain": "down.example"}
+    rep = DirectCollector(tmp_path, raw_get=web, keywords=KW, registry={"down.example": row},
+                          interval=0).collect([Outlet(row)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), probe=True)[0]
+    assert "HTTP 502" in rep.note and "disallows" not in rep.note
