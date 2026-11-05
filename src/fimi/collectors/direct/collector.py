@@ -358,7 +358,8 @@ NON_ARTICLE_SEGMENTS = re.compile(r"/(tags?|topics?|themes?|thema|dossiers?|vide
 LANGS = ("fr", "en", "de", "es", "it", "pl", "uk", "ru", "sq", "ba", "bs", "hr", "sr", "tr", "ar", "fa", "pt", "nl",
          "ro", "hu", "cs", "sk", "el", "bg", "zh", "ja", "ko", "kk", "az", "ka", "mk", "ua")
 NON_ARTICLE_HOSTS = ("video.", "videos.", "tv.", "podcast.", "podcasts.", "replay.")
-VIDEO_SUFFIX = re.compile(r"_VN-?\d+\.html$")  # BFMTV video pages: _VN-202610050086.html
+VIDEO_SUFFIX = re.compile(r"_VN-?\d+\.html$|/(video|vid[eé]o|replay)-[^/]*$", re.I)
+"""BFMTV ``_VN-202610050086.html`` and slugs that start with ``video-`` (TF1 Info)."""
 
 
 def site_of(domain: str) -> str:

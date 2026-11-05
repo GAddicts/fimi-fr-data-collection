@@ -289,3 +289,10 @@ def test_keeps_time_of_day_from_sitemap(tmp_path):
     rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
     row = next(r for r in rows if r["url"] == url)
     assert row["published_at"] == dt.datetime(2026, 10, 18, 9, 30, tzinfo=dt.timezone.utc)
+
+
+def test_video_slug_prefix():
+    from fimi.collectors.direct.collector import is_article_url
+    assert not is_article_url("https://www.tf1info.fr/justice-faits-divers/video-reportage-greve-2401234.html")
+    # fact-checks of videos keep a trailing slash on Maldita and are articles
+    assert is_article_url("https://maldita.es/malditobulo/20261018/video-manifestacion-paris/")
