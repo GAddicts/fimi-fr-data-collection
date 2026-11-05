@@ -34,7 +34,7 @@ from ...schema import make_record
 from ...storage import write_articles
 from ...urls import canonicalize_url
 from . import feeds as F
-from .http import OutletClient, Page, RawGet, host_of, requests_get
+from .http import REFUSED, OutletClient, Page, RawGet, host_of, requests_get
 from .match import Matcher, normalize
 
 log = logging.getLogger(__name__)
@@ -138,9 +138,11 @@ class DirectCollector:
         sitemaps: list[str] = []
         for host in hosts:
             sitemaps += client.sitemaps_from_robots(host)
-        rp = client.robots_for(hosts[0])
         status = client.robots_status.get(hosts[0])
-        rep.robots = f"HTTP {status}" if status else "unreachable"
+        # report the host that serves the site: the first one whose robots.txt answered 200
+        best = next((h for h in hosts if client.robots_status.get(h) == 200), hosts[0])
+        st = client.robots_status.get(best)
+        rep.robots = (f"HTTP {st}" if st else "unreachable") + (f" ({best})" if best != hosts[0] else "")
         rep.crawl_delay = client.interval if client.interval > self.interval else None
         if outlet.prefix:
             # a shared domain lists sitemaps for every edition; prefer this edition's
@@ -174,9 +176,10 @@ class DirectCollector:
                         break
         feed_urls = [u for u in dict.fromkeys(feed_urls) if not ("comments" in u.lower())]
         rep.sitemaps, rep.feeds = len(sitemaps), len(feed_urls)
-        if not status or status >= 500 or status in (401, 403, 429):
+        if all(not client.robots_status.get(h) or client.robots_status[h] >= 500
+               or client.robots_status[h] in REFUSED for h in hosts):
             rep.note = f"robots.txt {'unreachable' if not status else f'returned HTTP {status}'}; not crawled"
-        elif not rp.can_fetch(f"https://{hosts[0]}{outlet.prefix}/some-article", "*"):
+        elif not client.robots_for(best).can_fetch(f"https://{best}{outlet.prefix}/some-article", "*"):
             rep.note = "robots.txt disallows article paths for generic crawlers"
         return sitemaps, feed_urls
 
@@ -216,6 +219,8 @@ class DirectCollector:
         for e in entries:
             if not outlet.owns(e.url) or not _in_window(e.published_at, start, end):
                 continue
+            if not is_article_url(e.url) or not _in_window(F.url_date(e.url), start, end):
+                continue
             rep.entries_in_window += 1
             rep.entries_undated += e.published_at is None
             if matcher.candidate(e.title, e.url, domestic=outlet.domestic):
@@ -240,8 +245,11 @@ class DirectCollector:
             page: Page = client.get(e.url)
             art = extract(page.text(), e.url) if page.ok else None
             title = clean_title((art.title if art else None) or e.title, outlet)
-            # undated sitemap entries take the page's own date
-            published = e.published_at or (art.published_at if art else None)
+            # The page's own date wins: sitemap lastmod often means "last updated".
+            # A date in the URL beats both, since it is set at publication.
+            published = F.url_date(e.url) or (art.published_at if art else None) or e.published_at
+            if F.url_date(e.url) and art and art.published_at and art.published_at.date() == F.url_date(e.url).date():
+                published = art.published_at  # same day: keep the page's time of day
             if not _in_window(published, *self._window):
                 rep.out_of_window += 1
                 continue
@@ -337,6 +345,24 @@ class DirectCollector:
             for r in reports:
                 w.writerow(asdict(r))
         return path
+
+
+NON_ARTICLE_SEGMENTS = re.compile(r"/(tags?|topics?|themes?|video|videos|replay|replays|podcast|podcasts|live-tv|direct-tv|"
+                                  r"auteur|author|authors|page|search|recherche)(/|$)", re.I)
+NON_ARTICLE_HOSTS = ("video.", "videos.", "tv.", "podcast.", "podcasts.", "replay.")
+VIDEO_SUFFIX = re.compile(r"_VN\d+\.html$")  # BFMTV video pages
+
+
+def is_article_url(url: str) -> bool:
+    """False for tag, author, video and podcast pages, which carry little or no text."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if host.startswith(NON_ARTICLE_HOSTS):
+        return False
+    path = parts.path
+    if path in ("", "/") or NON_ARTICLE_SEGMENTS.search(path) or VIDEO_SUFFIX.search(path):
+        return False
+    return True
 
 
 def clean_title(title: str | None, outlet: Outlet) -> str | None:

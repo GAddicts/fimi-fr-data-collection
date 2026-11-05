@@ -216,8 +216,43 @@ def test_short_pages_become_title_only(tmp_path):
 
 
 def test_unreachable_robots_is_reported_as_such(tmp_path):
-    web = FakeWeb({"https://down.example/robots.txt": (502, "bad gateway")})
+    web = FakeWeb({"https://down.example/robots.txt": (502, "bad gateway"),
+                   "https://www.down.example/robots.txt": (502, "bad gateway")})
     row = {**REGISTRY_ROW, "domain": "down.example"}
     rep = DirectCollector(tmp_path, raw_get=web, keywords=KW, registry={"down.example": row},
                           interval=0).collect([Outlet(row)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), probe=True)[0]
     assert "HTTP 502" in rep.note and "disallows" not in rep.note
+
+
+def test_non_article_urls_and_url_dates():
+    from fimi.collectors.direct.collector import is_article_url
+    assert not is_article_url("https://www.france24.com/fr/tag/mobilisation/")
+    assert not is_article_url("https://video.lefigaro.fr/figaro/video/greve/")
+    assert not is_article_url("https://www.bfmtv.com/politique/greve-generale_VN202611050123.html")
+    assert is_article_url("https://www.bfmtv.com/politique/greve-generale_AV-202611050123.html")
+    assert F.url_date("https://www.thelocal.fr/20230125/x").date() == dt.date(2023, 1, 25)
+    assert F.url_date("https://x.example/a/123456789/") is None
+    assert F.url_date("https://www.lemonde.fr/international/article/2026/10/07/x_1.html").date() == dt.date(2026, 10, 7)
+
+
+def test_url_date_beats_sitemap_lastmod(tmp_path):
+    site = dict(SITE)
+    old = "https://news.example/2023/01/25/why-french-strikes-are-on-tuesdays"
+    site["https://news.example/sitemap-2026-10.xml"] = (200, f"""<?xml version="1.0"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{old}</loc><lastmod>2026-10-26</lastmod></url></urlset>""")
+    site[old] = (200, article("Why French strikes are on Tuesdays", "Strike after strike in Paris."))
+    col = DirectCollector(tmp_path, raw_get=FakeWeb(site), keywords=KW,
+                          registry={"news.example": REGISTRY_ROW}, interval=0)
+    col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)
+    rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
+    assert not any("2023" in r["url"] for r in rows)
+
+
+def test_402_counts_as_refusal_and_empty_bodies_are_not_cached(tmp_path):
+    site = {"https://x.example/robots.txt": (404, ""), "https://x.example/a": (402, "pay"),
+            "https://x.example/b": (200, "(null)")}
+    c = OutletClient("x.example", FakeWeb(site), cache_dir=tmp_path, interval=0)
+    assert c.get("https://x.example/a").skipped == "refused (HTTP 402)"
+    b = c.get("https://x.example/b")
+    assert not b.ok and not c.cache_path("https://x.example/b").exists()

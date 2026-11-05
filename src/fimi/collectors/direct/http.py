@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 BOT_NAME = "iasa-bd-france-fimi"
 USER_AGENT = f"Mozilla/5.0 (compatible; {BOT_NAME}/0.1; academic research; +https://github.com/nuinashco/iasa-bd-france-fimi)"
 DEFAULT_INTERVAL = 1.0
-REFUSED = (401, 403, 429)
+REFUSED = (401, 402, 403, 406, 429)
+"""Statuses we read as "this outlet does not want us" (402: Le Monde's paywall/bot answer)."""
 
 
 @dataclass
@@ -132,7 +133,9 @@ class OutletClient:
             return Page(url, 0, b"", skipped="robots.txt")
         cache = self.cache_path(url) if cache else None
         if cache and cache.exists():
-            return Page(url, 200, gzip.decompress(cache.read_bytes()), from_cache=True)
+            body = gzip.decompress(cache.read_bytes())
+            if len(body.strip()) >= 50:  # older runs cached "(null)" bodies; refetch those
+                return Page(url, 200, body, from_cache=True)
         if self.stopped:
             return Page(url, 0, b"", skipped="outlet refused repeated requests")
         self._throttle()
@@ -147,6 +150,9 @@ class OutletClient:
             self.refusals.append(f"{status} {url}")
             return Page(url, status, body, ctype, skipped=f"refused (HTTP {status})")
         self._consecutive_refusals = 0
+        if 200 <= status < 300 and len(body.strip()) < 50:
+            # e.g. Europa Press answers "(null)" with HTTP 200: a failed fetch, never cached
+            return Page(url, status, body, ctype, skipped=f"empty body ({body.strip()[:20]!r})")
         page = Page(url, status, body, ctype)
         if cache and page.ok and body:
             cache.parent.mkdir(parents=True, exist_ok=True)

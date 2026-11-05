@@ -6,6 +6,7 @@ import gzip
 import re
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
 
 from lxml import etree, html as lxml_html
 
@@ -157,3 +158,19 @@ def child_in_window(url: str, lastmod: dt.datetime | None, start: dt.date, end: 
                 return True
         return (start.year, start.month) <= (y, m) <= (end.year, end.month)
     return True
+
+
+_URL_DAY = re.compile(r"(?<!\d)(20\d\d)[/-](0[1-9]|1[0-2])[/-](0[1-9]|[12]\d|3[01])(?!\d)"
+                      r"|/(20\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=/|$)")  # /2026/10/18/ or /20261018/
+
+
+def url_date(url: str) -> dt.datetime | None:
+    """Publication day from an article URL such as ``/2026/10/18/...`` (midnight UTC)."""
+    m = _URL_DAY.search(urlsplit(url).path)
+    if not m:
+        return None
+    try:
+        y, mo, d = (g for g in m.groups() if g)
+        return dt.datetime(int(y), int(mo), int(d), tzinfo=UTC)
+    except ValueError:
+        return None

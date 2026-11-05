@@ -68,6 +68,11 @@ What it does per outlet (`src/fimi/collectors/direct/`):
    Pages under 300 characters of text (video pages, stubs) are treated as title-only.
    Undated sitemap entries take the page's own date; rows still outside the window are dropped.
    Outlet suffixes like " - EFE" or " | Niezalezna.pl" are cut from titles.
+   Dates: a date in the URL (`/2026/10/18/`, `/20261018/`) wins, then the page's own date,
+   then the sitemap's (whose `lastmod` often means "last updated").
+   Tag, author, video and podcast pages (`/tag/`, `video.` hosts, BFMTV `_VN…` URLs) are skipped.
+   HTTP 401, 402, 403, 406 and 429 count as refusals; near-empty 200 bodies count as failures
+   and are not cached.
 6. A refused page (401/403/429) with a matching title from the sitemap or feed is kept as
    a title-only row (`text` empty). After 3 refusals in a row it stops asking that outlet.
 
