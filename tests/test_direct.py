@@ -298,7 +298,7 @@ def test_video_slug_prefix():
     assert is_article_url("https://maldita.es/malditobulo/20261018/video-manifestacion-paris/")
 
 
-def test_browser_fallback_on_refusal_and_seeds(tmp_path):
+def test_fallback_on_errors_not_refusals_and_seeds(tmp_path):
     site = dict(SITE)
     blocked = "https://news.example/world/french-strike-blocked"
     browser = FakeWeb({blocked: (200, article("French strike blocked", "Strike in Paris, strike in Lyon."))})
@@ -310,5 +310,5 @@ def test_browser_fallback_on_refusal_and_seeds(tmp_path):
                           registry={"news.example": REGISTRY_ROW}, interval=0)
     rep = col.collect([Outlet(REGISTRY_ROW)], dt.date(2026, 9, 1), dt.date(2026, 10, 31), workers=1)[0]
     rows = {r["url"]: r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()}
-    assert rows[blocked]["text"] and rows[seed_url]["collection_method"] == "html"
-    assert rep.seeded == 1 and rep.browser_fetches >= 1 and rep.refused == 0
+    assert blocked not in rows and rows[seed_url]["collection_method"] == "html"
+    assert rep.seeded == 1 and rep.refused == 1

@@ -94,19 +94,17 @@ spider drops `lastmod` and `news:title`, which we need to filter by date and key
 before fetching. If the team decides to allow browser-like fetching for the anti-bot
 outlets, Scrapling is a reasonable backend to plug into `http.RawGet`.
 
-### Maximum recall mode (decided 8 Nov)
+### Maximum recall (8 Nov)
 
-Recall comes first. Pages that refuse plain HTTP (401/402/403/406/429, 5xx, errors, empty
-bodies) are retried in a real Chrome via Playwright (`--browser`), which passes most
-JavaScript bot checks. Article URLs found by other collectors, e.g. GDELT, are added
-with `--seed`, so outlets whose sitemaps only reach back a few days still get their
-September articles.
+Recall comes first, within the same rules: outlets that refuse us are not worked around.
+Article URLs found by other collectors, e.g. GDELT, are added with `--seed`, so outlets
+whose sitemaps only reach back a few days still get their September articles, and
+outlets that refuse us still appear as GDELT title rows.
 
 ```bash
-uv pip install -e '.[scrape]' && uv run playwright install chromium   # Chrome is used if installed
-fimi -v gdelt --start 2026-09-01 --out data/gdelt                    # URLs for the seed
-fimi -v direct --browser --seed data/gdelt/articles --workers 6
+fimi -v gdelt --start 2026-09-01 --out data/gdelt            # URLs for the seed
+fimi -v direct --seed data/gdelt/articles --workers 6
 ```
 
-robots.txt follows RFC 9309: a 4xx answer means no rules (crawl allowed), a 5xx or no
-answer means do not crawl. No logins: paywalled articles stay title + lead.
+robots.txt: 404 and other "missing" answers mean no rules; 5xx, no answer, or a refusal
+(401/403/429) means do not crawl. No logins: paywalled articles stay title + lead.

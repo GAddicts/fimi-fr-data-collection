@@ -55,17 +55,15 @@ def cmd_direct(args) -> int:
         sys.exit("no outlets match; check --outlet/--status/--method against config/sources.csv")
     end = args.end or dt.datetime.now(dt.timezone.utc).date()
     from .collectors.direct.collector import load_seeds
-    from .collectors.direct.http import browser_get
-    fallback = browser_get(headless=args.headless) if args.browser else None
     seeds = load_seeds(args.seed, registry) if args.seed else None
     col = DirectCollector(args.out, registry=registry, max_sitemaps=args.max_sitemaps,
-                          max_articles=args.max_articles, fallback_get=fallback, seeds=seeds)
+                          max_articles=args.max_articles, seeds=seeds)
     reports = col.collect(outlets, args.start, end, probe=args.probe, workers=args.workers)
     print(f"{'outlet':28} {'method':10} {'window':>7} {'cands':>6} {'seed':>5} {'kept':>5} {'title':>5} "
-          f"{'refused':>7} {'browser':>7}  suggested")
+          f"{'refused':>7} {'retry':>5}  suggested")
     for r in reports:
         print(f"{r.key[:28]:28} {r.planned_method[:10]:10} {r.entries_in_window:7} {r.candidates:6} {r.seeded:5} "
-              f"{r.relevant:5} {r.title_only:5} {r.refused:7} {r.browser_fetches:7}  {r.suggested_method}  {r.note[:60]}")
+              f"{r.relevant:5} {r.title_only:5} {r.refused:7} {r.browser_fetches:5}  {r.suggested_method}  {r.note[:60]}")
     kind = "probe.csv" if args.probe else "report.csv"
     print(f"\nreport: {args.out}/direct/{kind}")
     return 0
@@ -108,9 +106,6 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--max-sitemaps", type=int, default=5000, help="sitemap files to read per outlet")
     d.add_argument("--max-articles", type=int, default=20000, help="articles to fetch per outlet")
     d.add_argument("--workers", type=int, default=6, help="domains crawled in parallel (1 req/s each)")
-    d.add_argument("--browser", action="store_true",
-                   help="retry refused/empty pages in a real Chrome via Playwright (pip install playwright)")
-    d.add_argument("--headless", action="store_true", help="run the browser without a window")
     d.add_argument("--seed", help="Parquet file or folder with extra article URLs to fetch, e.g. GDELT output")
     d.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     d.add_argument("--out", default="data")

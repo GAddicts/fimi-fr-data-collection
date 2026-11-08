@@ -65,66 +65,6 @@ def requests_get(user_agent: str = USER_AGENT) -> RawGet:
     return get
 
 
-def browser_get(profile_dir: str | Path = "data/browser", headless: bool = False, channel: str | None = "chrome",
-                settle: float = 2.0) -> RawGet:
-    """A real Chrome driven by Playwright, for outlets that refuse plain HTTP clients.
-
-    One browser per worker thread (Playwright's sync API is per thread), each with a
-    persistent profile so cookies from consent walls and JS checks are kept between
-    runs. It loads the page like a person would, waits for any JS check to finish,
-    then reads the raw response with the browser's cookies. Headful by default:
-    some bot checks only pass with a visible window. No captcha solving.
-    """
-    import threading
-    local = threading.local()
-    counter = iter(range(10**6))
-
-    def ctx():
-        if getattr(local, "context", None) is None:
-            from playwright.sync_api import sync_playwright
-            local.pw = sync_playwright().start()
-            path = Path(profile_dir) / f"worker-{next(counter)}"
-            path.mkdir(parents=True, exist_ok=True)
-            import os
-            kw = dict(headless=headless, locale="fr-FR", viewport={"width": 1280, "height": 900})
-            if os.environ.get("FIMI_CHROME"):
-                kw["executable_path"] = os.environ["FIMI_CHROME"]
-            try:
-                local.context = local.pw.chromium.launch_persistent_context(str(path), channel=channel, **kw)
-            except Exception:  # noqa: BLE001 - no Chrome installed: use Playwright's Chromium
-                local.context = local.pw.chromium.launch_persistent_context(str(path), **kw)
-            local.page = local.context.new_page()
-        return local.context, local.page
-
-    def get(url: str, timeout: float) -> tuple[int, bytes, dict]:
-        context, page = ctx()
-        resp = page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
-        status = resp.status if resp else 0
-        title = (page.title() or "").lower()
-        # JS checks ("Just a moment...", DataDome interstitials) reload the page when done
-        deadline = time.monotonic() + 20
-        while (status in REFUSED or status >= 500 or "just a moment" in title or "un instant" in title) \
-                and time.monotonic() < deadline:
-            page.wait_for_timeout(1500)
-            try:
-                title = (page.title() or "").lower()
-                r = context.request.get(url, timeout=timeout * 1000)
-                status = r.status
-                if status not in REFUSED and status < 500:
-                    return status, r.body(), dict(r.headers)
-            except Exception:  # noqa: BLE001
-                pass
-        page.wait_for_timeout(settle * 1000)
-        try:
-            r = context.request.get(url, timeout=timeout * 1000)
-            if r.status not in REFUSED and r.ok and len(r.body().strip()) >= 50:
-                return r.status, r.body(), dict(r.headers)
-        except Exception:  # noqa: BLE001
-            pass
-        return status, page.content().encode("utf-8"), dict(resp.headers if resp else {})
-    return get
-
-
 def _key(url: str) -> str:
     return hashlib.sha1(url.encode("utf-8")).hexdigest()
 
@@ -137,7 +77,7 @@ class OutletClient:
     raw_get: RawGet
     cache_dir: Path | None = None
     fallback_get: RawGet | None = None
-    """Tried when ``raw_get`` is refused, errors or returns an empty body (the browser)."""
+    """Optional second fetcher for failed or empty responses (not for refusals)."""
     fallback_used: int = 0
     interval: float = DEFAULT_INTERVAL
     timeout: float = 30
@@ -171,9 +111,9 @@ class OutletClient:
         body = page.text().removeprefix("﻿") if page.ok else ""
         if page.ok and "<html" in body[:500].lower():
             body = ""  # some sites answer /robots.txt with their homepage
-        if not page.ok and not 400 <= page.status < 500:
-            # RFC 9309: 4xx means "no robots.txt" (crawl allowed); 5xx or unreachable means
-            # assume we may not crawl
+        if not page.ok and not (400 <= page.status < 500 and page.status not in REFUSED):
+            # A missing robots.txt (404 etc.) means no rules. 5xx, no answer, or a refusal
+            # (401/403/429: usually a block, not a missing file) means we do not crawl.
             body = "User-agent: *\nDisallow: /"
         rp = Protego.parse(body)
         delay = rp.crawl_delay(BOT_NAME) or rp.crawl_delay("*")
@@ -208,14 +148,14 @@ class OutletClient:
             status, body, headers = self.raw_get(url, self.timeout)
         except Exception as e:  # noqa: BLE001 - network errors are data here
             status, body, headers = 0, b"", {"x-error": f"{type(e).__name__}: {str(e)[:120]}"}
-        if self.fallback_get and (status in REFUSED or status == 0 or status >= 500
+        if self.fallback_get and (status == 0 or status >= 500
                                   or (200 <= status < 300 and len(body.strip()) < 50)):
             self._throttle()
             self.fallback_used += 1
             try:
                 status, body, headers = self.fallback_get(url, self.timeout)
             except Exception as e:  # noqa: BLE001
-                status, body, headers = 0, b"", {"x-error": f"browser {type(e).__name__}: {str(e)[:120]}"}
+                status, body, headers = 0, b"", {"x-error": f"retry {type(e).__name__}: {str(e)[:120]}"}
         if status == 0:
             return Page(url, 0, b"", skipped=f"error: {headers.get('x-error', 'unknown')}")
         ctype = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
