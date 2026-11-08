@@ -65,6 +65,8 @@ class OutletReport:
     title_only: int = 0
     not_relevant: int = 0
     out_of_window: int = 0
+    seeded: int = 0
+    browser_fetches: int = 0
     refused: int = 0
     robots_disallowed: int = 0
     errors: int = 0
@@ -121,9 +123,13 @@ def _in_window(d: dt.datetime | None, start: dt.date, end: dt.date) -> bool:
 class DirectCollector:
     def __init__(self, out: str | Path, *, raw_get: RawGet | None = None, keywords: dict | None = None,
                  registry: dict | None = None, max_sitemaps: int = 1000, max_articles: int = 3000,
-                 interval: float = 1.0, min_chars: int = 300):
+                 interval: float = 1.0, min_chars: int = 300, fallback_get: RawGet | None = None,
+                 seeds: dict[str, list[F.Entry]] | None = None):
         self.out = Path(out)
         self.raw_get = raw_get or requests_get()
+        self.fallback_get = fallback_get
+        self.seeds = seeds or {}
+        """Extra article URLs per registry domain, e.g. from GDELT, fetched without the title prefilter."""
         self.keywords: dict[str, Keywords] = keywords or load_keywords()
         self.registry = registry if registry is not None else load_registry()
         self.max_sitemaps = max_sitemaps
@@ -303,6 +309,12 @@ class DirectCollector:
                                 for e in F.parse(page.body).entries]
             self._window = (start, end)
             cands = self.candidates(outlet, entries, start, end, rep)
+            seeded = [e for e in self.seeds.get(outlet.row["domain"].lower(), [])
+                      if outlet.owns(e.url) and is_article_url(e.url) and _in_window(e.published_at, start, end)]
+            have = {canonicalize_url(c.url) for c in cands}
+            extra = [e for e in seeded if canonicalize_url(e.url) not in have]
+            rep.seeded = len(extra)
+            cands += extra
             if not probe and cands:
                 recs = self.to_records(outlet, cands, client, rep)
                 name = f"direct-{outlet.key.replace('/', '_')}-{start:%Y%m%d}-{end:%Y%m%d}"
@@ -311,6 +323,7 @@ class DirectCollector:
             log.exception("%s failed", outlet.key)
             rep.note = (rep.note + "; " if rep.note else "") + f"crashed: {type(e).__name__}: {e}"
         rep.requests = client.requests_made
+        rep.browser_fetches = client.fallback_used
         if client.stopped:
             rep.note = (rep.note + "; " if rep.note else "") + "outlet refused repeated requests; stopped"
         rep.suggested_method = suggest_method(rep)
@@ -328,7 +341,7 @@ class DirectCollector:
 
         def run(domain: str, group: list[Outlet]) -> list[OutletReport]:
             client = OutletClient(domain, self.raw_get, cache_dir=self.out / "raw" / "direct",
-                                  interval=self.interval)
+                                  interval=self.interval, fallback_get=self.fallback_get)
             return [self.collect_outlet(o, client, start, end, probe) for o in group]
 
         reports: list[OutletReport] = []
@@ -360,6 +373,22 @@ LANGS = ("fr", "en", "de", "es", "it", "pl", "uk", "ru", "sq", "ba", "bs", "hr",
 NON_ARTICLE_HOSTS = ("video.", "videos.", "tv.", "podcast.", "podcasts.", "replay.")
 VIDEO_SUFFIX = re.compile(r"_VN-?\d+\.html$|/(video|vid[eé]o|replay)-[^/]*$", re.I)
 """BFMTV ``_VN-202610050086.html`` and slugs that start with ``video-`` (TF1 Info)."""
+
+
+def load_seeds(path: str | Path, registry: dict) -> dict[str, list[F.Entry]]:
+    """Article URLs from other collectors' Parquet files (e.g. GDELT), grouped by registry domain."""
+    import pyarrow.parquet as pq
+    domains = {row["domain"].lower() for row in registry.values()}
+    out: dict[str, list[F.Entry]] = {}
+    files = sorted(Path(path).rglob("*.parquet")) if Path(path).is_dir() else [Path(path)]
+    for f in files:
+        t = pq.ParquetFile(f).read(columns=["url", "source_domain", "published_at", "title"])
+        for r in t.to_pylist():
+            dom = r["source_domain"] or ""
+            key = next((d for d in (dom, ".".join(dom.split(".")[-2:])) if d in domains), None)
+            if key:
+                out.setdefault(key, []).append(F.Entry(r["url"], r["published_at"], r["title"], None, "html"))
+    return out
 
 
 def site_of(domain: str) -> str:
