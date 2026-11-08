@@ -70,3 +70,14 @@ def test_parse_and_collect(tmp_path):
 def test_slots():
     s = slots(dt.date(2026, 9, 1))
     assert len(s) == 96 and s[0] == "20260901000000" and s[-1] == "20260901234500"
+
+
+def test_titles_unescaped_and_podcasts_dropped(tmp_path):
+    from fimi.collectors.gdelt_gkg import clean
+    assert clean("Francia, &amp;#xBF;un Estado fallido?") == "Francia, ¿un Estado fallido?"
+    lines = [gkg_line("https://www.radiofrance.fr/franceinter/podcasts/x/greve-en-france-1", "radiofrance.fr",
+                      "Grève en France")]
+    col = GkgCollector(tmp_path, session=FakeHttp({"20261018093000.gkg.csv.zip": zipped(lines)}), pause=0)
+    col.collect(dt.date(2026, 10, 18), dt.date(2026, 10, 18))
+    rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
+    assert rows == []

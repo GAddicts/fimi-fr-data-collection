@@ -32,7 +32,21 @@ import requests
 from ..config import load_keywords, load_registry, lookup_source
 from ..schema import make_record
 from ..storage import write_articles
+from .direct.collector import is_article_url
 from .direct.match import Matcher
+
+
+def clean(title: str | None) -> str | None:
+    """GDELT titles are HTML-escaped, sometimes twice: "&amp;#xBF;" -> "¿"."""
+    import html
+    if not title:
+        return title
+    for _ in range(3):
+        new = html.unescape(title)
+        if new == title:
+            break
+        title = new
+    return title.strip() or None
 
 log = logging.getLogger(__name__)
 UTC = dt.timezone.utc
@@ -56,7 +70,7 @@ def parse_gkg(raw: bytes) -> list[dict]:
         if len(cols) < 5 or not cols[4].startswith("http"):
             continue
         m = TITLE.search(cols[26]) if len(cols) > 26 else None
-        title = m.group(1).strip() if m else None
+        title = clean(m.group(1)) if m else None
         try:
             seen = dt.datetime.strptime(cols[1], "%Y%m%d%H%M%S").replace(tzinfo=UTC)
         except ValueError:
@@ -104,6 +118,8 @@ class GkgCollector:
 
     def keep(self, row: dict) -> dict | None:
         dom = row["domain"]
+        if not is_article_url(row["url"]):
+            return None
         if dom not in self.domains and ".".join(dom.split(".")[-2:]) not in self.domains:
             return None
         rec = make_record(row["url"], collection_method="gdelt", title=row["title"], published_at=row["seen"])
@@ -143,7 +159,22 @@ class GkgCollector:
         log.info("%s: %d GKG files, %d matching articles", day, files_read, len(seen))
         return write_articles(seen.values(), self.out, name=f"gdeltgkg-{day:%Y%m%d}")
 
+    def repair(self) -> int:
+        """Fix files written before titles were unescaped and podcast URLs dropped."""
+        import pyarrow.parquet as pq
+        from ..schema import to_table
+        fixed = 0
+        for f in sorted((self.out / "articles").rglob("gdeltgkg-*.parquet")):
+            rows = pq.ParquetFile(f).read().to_pylist()
+            new = [dict(r, title=clean(r["title"])) for r in rows if is_article_url(r["url"])]
+            if new != rows:
+                pq.write_table(to_table(new), f)
+                fixed += 1
+        return fixed
+
     def collect(self, start: dt.date, end: dt.date) -> list[Path]:
+        if (self.out / "articles").exists():
+            log.info("repaired %d existing files", self.repair())
         files = []
         day = start
         while day <= end:
