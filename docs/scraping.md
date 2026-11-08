@@ -108,3 +108,11 @@ fimi -v direct --seed data/gdelt/articles --workers 6
 
 robots.txt: 404 and other "missing" answers mean no rules; 5xx, no answer, or a refusal
 (401/403/429) means do not crawl. No logins: paywalled articles stay title + lead.
+
+### Blocked networks
+
+On some networks a "robots.txt unreachable" row is a local DNS block, not the outlet. Check
+with `dig +short <domain>` against `dig +short @1.1.1.1 <domain>`: if they differ and the
+certificate issuer is a sinkhole, the outlet was never asked. Those outlets stay GDELT
+title rows. Don't bypass the block from the collector; running from another network is a
+team decision, and EU-sanctioned hosts need checking first.

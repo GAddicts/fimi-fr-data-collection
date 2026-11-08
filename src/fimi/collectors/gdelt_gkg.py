@@ -26,6 +26,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -117,10 +118,13 @@ class GkgCollector:
             return None
 
     def keep(self, row: dict) -> dict | None:
-        dom = row["domain"]
         if not is_article_url(row["url"]):
             return None
-        if dom not in self.domains and ".".join(dom.split(".")[-2:]) not in self.domains:
+        # GKG's source name can be the parent of a registered host (news.cn for
+        # french.news.cn), so the URL's own host has to be tried as well.
+        host = (urlsplit(row["url"]).hostname or "").lower().removeprefix("www.")
+        names = {n for d in (row["domain"], host) for n in (d, ".".join(d.split(".")[-2:]))}
+        if not names & self.domains:
             return None
         rec = make_record(row["url"], collection_method="gdelt", title=row["title"], published_at=row["seen"])
         src = lookup_source(self.registry, rec["canonical_url"])

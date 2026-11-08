@@ -81,3 +81,15 @@ def test_titles_unescaped_and_podcasts_dropped(tmp_path):
     col.collect(dt.date(2026, 10, 18), dt.date(2026, 10, 18))
     rows = [r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()]
     assert rows == []
+
+
+def test_keep_matches_registered_subdomain_when_gkg_reports_parent(tmp_path):
+    registry = {"french.news.cn": {"domain": "french.news.cn", "path_prefix": "", "language": "fr",
+                                   "country": "CN", "source_type": "state_foreign", "name": "Xinhua"}}
+    from fimi.config import Keywords
+    kw = {"fr": Keywords(("France",), ("grève",))}
+    col = GkgCollector(tmp_path, registry=registry, keywords=kw, session=FakeHttp({}))
+    row = {"url": "https://french.news.cn/20261019/abc/c.htm", "domain": "news.cn",
+           "seen": dt.datetime(2026, 10, 19, tzinfo=dt.timezone.utc), "title": "Grève en France"}
+    assert col.keep(row)["source_type"] == "state_foreign"
+    assert col.keep({**row, "url": "https://other.news.cn/20261019/abc/c.htm"}) is None
