@@ -69,6 +69,14 @@ def cmd_direct(args) -> int:
     return 0
 
 
+def cmd_gdelt_gkg(args) -> int:
+    from .collectors.gdelt_gkg import GkgCollector
+    end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    files = GkgCollector(args.out).collect(args.start, end)
+    print(f"wrote {len(files)} files under {args.out}/articles")
+    return 0
+
+
 def cmd_exorde(args) -> int:
     from .social.exorde import convert_dir
     files = convert_dir(args.src, args.out, keep_pii=args.keep_pii, overwrite=args.overwrite)
@@ -110,6 +118,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     d.add_argument("--out", default="data")
     d.set_defaults(func=cmd_direct)
+
+    k = sub.add_parser("gdelt-gkg", help="article URLs + titles from GDELT's bulk 15-minute GKG files")
+    k.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
+    k.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
+    k.add_argument("--out", default="data/gdelt")
+    k.set_defaults(func=cmd_gdelt_gkg)
 
     e = sub.add_parser("exorde", help="convert Veronika's Exorde JSONL exports to Parquet")
     e.add_argument("src", help="folder with *.jsonl.gz and MANIFEST.md, e.g. data/raw/fr")
