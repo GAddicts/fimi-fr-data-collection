@@ -74,6 +74,8 @@ class OutletReport:
     suggested_method: str = ""
     note: str = ""
     files: list[str] = field(default_factory=list)
+    rejected: list[str] = field(default_factory=list)
+    """doc_ids fetched with text and found off-topic (written to direct/rejected.txt)."""
 
 
 @dataclass
@@ -268,9 +270,10 @@ class DirectCollector:
                 art.text = None  # video pages and stubs: keep as title-only if the title matches
             if art and art.text:
                 rep.fetched += 1
-                terms = matcher.relevant(title, art.text)
+                terms = matcher.relevant(title, art.text, domestic=outlet.domestic)
                 if not terms:
                     rep.not_relevant += 1
+                    rep.rejected.append(make_record(e.url, collection_method=e.via)["doc_id"])
                     continue
                 text, author, raw = art.text, art.author, str(client.cache_path(e.url) or "") or None
             else:
@@ -280,7 +283,7 @@ class DirectCollector:
                     rep.refused += 1
                 elif not page.ok:
                     rep.errors += 1
-                terms = matcher.relevant(title) or (matcher.terms(title or "")[1] if outlet.domestic else None)
+                terms = matcher.relevant(title, domestic=outlet.domestic)
                 if not title or not terms:
                     continue
                 text, author, raw = None, None, None
@@ -353,10 +356,16 @@ class DirectCollector:
         self.write_report(reports, probe)
         return reports
 
-    def write_report(self, reports: list[OutletReport], probe: bool) -> Path:
-        path = self.out / "direct" / ("probe.csv" if probe else "report.csv")
+    def write_report(self, reports: list[OutletReport], probe: bool, path: Path | None = None) -> Path:
+        path = path or self.out / "direct" / ("probe.csv" if probe else "report.csv")
         path.parent.mkdir(parents=True, exist_ok=True)
-        cols = [k for k in asdict(reports[0]) if k != "files"] if reports else []
+        cols = [k for k in asdict(reports[0]) if k not in ("files", "rejected")] if reports else []
+        rejected = self.out / "direct" / "rejected.txt"
+        rejected.parent.mkdir(parents=True, exist_ok=True)
+        old = set(rejected.read_text().split()) if rejected.exists() else set()
+        new = old | {d for r in reports for d in r.rejected}
+        if new != old:
+            rejected.write_text("".join(f"{d}\n" for d in sorted(new)))
         with open(path, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
             w.writeheader()

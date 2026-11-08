@@ -1,4 +1,4 @@
-"""Command line: ``fimi validate``, ``fimi gdelt``, ``fimi direct`` and ``fimi exorde``."""
+"""Command line: ``fimi validate``, ``gdelt``, ``gdelt-gkg``, ``direct``, ``ccindex``, ``corpus`` and ``exorde``."""
 from __future__ import annotations
 
 import argparse
@@ -77,6 +77,37 @@ def cmd_gdelt_gkg(args) -> int:
     return 0
 
 
+def cmd_ccindex(args) -> int:
+    from .collectors.ccindex import ArchiveRun
+    from .collectors.direct import select_outlets
+    from .collectors.direct.collector import load_seeds
+    registry = load_registry(args.registry)
+    outlets = select_outlets(registry, keys=args.outlet.split(",") if args.outlet else None,
+                             statuses=args.status.split(",") if args.status else None)
+    if args.type:
+        outlets = [o for o in outlets if o.row.get("source_type") in args.type.split(",")]
+    if not outlets:
+        sys.exit("no outlets match")
+    end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    seeds = load_seeds(args.seed, registry) if args.seed else None
+    run = ArchiveRun(args.out, args.start, end, seeds=seeds, max_articles=args.max_articles,
+                     slug_filter=not args.no_slug_filter)
+    for r in run.run(outlets):
+        print(f"{r.key[:28]:28} captures {r.entries_in_window:7} cands {r.candidates:6} seed {r.seeded:5} "
+              f"text {r.relevant:5} title {r.title_only:5} off-topic {r.not_relevant:5}  {r.note[:60]}")
+    print(f"\nreport: {args.out}/ccindex/report.csv")
+    return 0
+
+
+def cmd_corpus(args) -> int:
+    from .corpus import build
+    stats = build(args.roots, args.out, crosslang=args.crosslang)
+    for k, v in stats.items():
+        print(f"{k:20} {v}")
+    print(f"wrote {args.out}/articles.parquet and {args.out}/copies.parquet")
+    return 0
+
+
 def cmd_exorde(args) -> int:
     from .social.exorde import convert_dir
     files = convert_dir(args.src, args.out, keep_pii=args.keep_pii, overwrite=args.overwrite)
@@ -124,6 +155,27 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
     k.add_argument("--out", default="data/gdelt")
     k.set_defaults(func=cmd_gdelt_gkg)
+
+    c = sub.add_parser("ccindex", help="article text from Common Crawl's archive (outlets that refuse us)")
+    c.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
+    c.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
+    c.add_argument("--outlet", help="comma-separated registry keys or domains")
+    c.add_argument("--status", help="comma-separated registry status values")
+    c.add_argument("--type", help="comma-separated source types, e.g. fringe,state_foreign")
+    c.add_argument("--seed", help="Parquet file or folder with known article URLs, e.g. data/gdelt/articles")
+    c.add_argument("--no-slug-filter", action="store_true",
+                   help="read every archived article URL in the window, not only those whose slug matches")
+    c.add_argument("--max-articles", type=int, default=5000, help="archived pages to read per outlet")
+    c.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
+    c.add_argument("--out", default="data")
+    c.set_defaults(func=cmd_ccindex)
+
+    m = sub.add_parser("corpus", help="merge all collectors into one table and find wire copies")
+    m.add_argument("roots", nargs="*", default=["data", "data/gdelt"], help="folders with articles/ (and direct/)")
+    m.add_argument("--out", default="data/corpus")
+    m.add_argument("--crosslang", action="store_true",
+                   help="also match titles across languages (needs the crosslang extra)")
+    m.set_defaults(func=cmd_corpus)
 
     e = sub.add_parser("exorde", help="convert Veronika's Exorde JSONL exports to Parquet")
     e.add_argument("src", help="folder with *.jsonl.gz and MANIFEST.md, e.g. data/raw/fr")

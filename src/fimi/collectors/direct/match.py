@@ -55,15 +55,16 @@ class Matcher:
         place, topic = self.terms(f"{title or ''} {slug_text(url)}")
         return bool(topic) if domestic else bool(place or topic)
 
-    def relevant(self, title: str | None, text: str | None = None) -> list[str] | None:
+    def relevant(self, title: str | None, text: str | None = None, *, domestic: bool = False) -> list[str] | None:
         """Matched terms if title + text has a place term AND a topic term, else None.
+        For French outlets (``domestic``) a topic term is enough: they rarely name France.
 
         With body text, the topic also has to be more than a passing mention: a
         topic term in the title, or topic terms at least twice in the text. That
         drops e.g. a tennis report from Paris with one aside about a strike.
         """
         place, topic = self.terms(f"{title or ''} {text or ''}")
-        if not (place and topic):
+        if not topic or not (place or domestic):
             return None
         if text is not None and not self.terms(title or "")[1]:
             if len(self._topic.findall(normalize(text))) < 2:

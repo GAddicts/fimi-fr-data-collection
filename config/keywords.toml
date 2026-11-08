@@ -4,6 +4,10 @@
 # A query matches when an article has at least one `place` term AND at least
 # one `topic` term. Multi-word terms are matched as phrases.
 # GDELT ignores terms shorter than 3 letters and is not accent-sensitive.
+#
+# The scrapers match terms as word prefixes, so some ru/uk entries are stems
+# ("забастовк", "демонстрац") that cover every case ending. English "strike" is
+# only used in labour phrases: on its own it mostly matched military strikes.
 
 [fr]
 place = ["France", "Macron", "Paris", "Élysée", "Matignon"]
@@ -11,7 +15,7 @@ topic = ["grève", "manifestation", "manifestants", "étudiants", "mobilisation"
 
 [en]
 place = ["France", "French", "Macron", "Paris"]
-topic = ["protest", "protesters", "strike", "students", "cost of living", "fuel prices", "riots", "unrest", "demonstration"]
+topic = ["protest", "protesters", "general strike", "on strike", "national strike", "nationwide strike", "rail strike", "transport strike", "strike action", "walkout", "industrial action", "students", "cost of living", "fuel prices", "riots", "unrest", "demonstration"]
 
 [de]
 place = ["Frankreich", "französisch", "Macron", "Paris"]
@@ -30,9 +34,9 @@ place = ["Francja", "Francji", "francuski", "Macron", "Paryż", "Paryżu"]
 topic = ["protest", "protesty", "strajk", "studenci", "demonstracja", "koszty życia", "ceny paliw", "zamieszki"]
 
 [uk]
-place = ["Франція", "Франції", "Макрон", "Париж"]
-topic = ["протест", "протести", "страйк", "студенти", "демонстрація", "вартість життя", "ціни на пальне", "заворушення"]
+place = ["Франція", "Франції", "Францію", "француз", "Макрон", "Париж"]
+topic = ["протест", "страйк", "студент", "демонстрац", "мітинг", "заворушення", "заворушень", "безлад", "ціни на пальне", "ціни на бензин", "подорожчання"]
 
 [ru]
-place = ["Франция", "Франции", "Макрон", "Париж"]
-topic = ["протест", "протесты", "забастовка", "студенты", "демонстрация", "стоимость жизни", "цены на топливо", "беспорядки"]
+place = ["Франция", "Франции", "Францию", "Францией", "француз", "Макрон", "Париж"]
+topic = ["протест", "забастовк", "студент", "демонстрац", "митинг", "беспорядк", "манифестац", "цены на топливо", "цены на бензин", "подорожание"]

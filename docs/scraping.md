@@ -116,3 +116,37 @@ with `dig +short <domain>` against `dig +short @1.1.1.1 <domain>`: if they diffe
 certificate issuer is a sinkhole, the outlet was never asked. Those outlets stay GDELT
 title rows. Don't bypass the block from the collector; running from another network is a
 team decision, and EU-sanctioned hosts need checking first.
+
+### Common Crawl archive (`fimi ccindex`)
+
+For outlets that refuse our crawler (402/403/429) or that a local network blocks,
+`fimi ccindex` reads the pages from Common Crawl's monthly crawls: it lists the
+outlet's URLs in the CDX index of each crawl that overlaps the window, keeps
+article URLs whose slug matches the keywords plus every URL another collector found
+(`--seed data/gdelt/articles`), reads them from the WARC files by byte range and
+runs the same extraction and relevance checks as `fimi direct`. Rows have
+`collection_method = "ccnews"`. A URL that the outlet's live robots.txt disallows
+for us is skipped; an outlet whose robots.txt is behind bot protection is read
+from the archive (Common Crawl's own crawler obeys robots.txt).
+
+CC-NEWS is not used: it has no index, so one outlet means downloading every WARC of
+the period, terabytes for our window. Coverage of the monthly crawls is partial: a
+big outlet typically has a few thousand pages per crawl, not every article.
+
+Fringe sites: `fimi ccindex --type fringe` plus GDELT titles. Sites that disallow
+crawlers in robots.txt are not in Common Crawl and stay out.
+
+### Corpus and wire copies (`fimi corpus`)
+
+`fimi corpus` merges `data/articles` and `data/gdelt/articles` into
+`data/corpus/articles.parquet` (one row per article; a row with text wins) and
+drops GDELT rows the direct collector fetched and found off-topic
+(`data/direct/rejected.txt`). It also writes `data/corpus/copies.parquet`: groups
+of articles carrying the same story (same-language near-identical text, same
+title within 3 days, and with `--crosslang` titles with the same meaning across
+languages from a multilingual embedding model), with the earliest member and the
+agencies each text credits (AFP, Reuters, TASS, ...).
+
+Relevance rules (8 Nov): French outlets need only a topic term (they rarely name
+France); English "strike" counts only in labour phrases ("general strike",
+"on strike", ...), since alone it mostly matched military strikes.

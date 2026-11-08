@@ -191,3 +191,16 @@ lenta.ru,,Lenta.ru,RU,ru,partisan,,no,,,gdelt,A,proposed,"Added 8 Nov after the 
 vz.ru,,Vzglyad,RU,ru,partisan,,no,,,gdelt,A,proposed,"Added 8 Nov after the coverage analysis found no Russian state outlets in the registry; Pro-Kremlin daily, not formally state-owned; confirm the type; GDELT titles only until access is decided",coverage analysis,no
 presstv.co.uk,,Press TV (mirror),IR,en,state_foreign,,no,,,gdelt,A,proposed,Added 8 Nov after the coverage analysis found no Russian state outlets in the registry; Press TV mirror GDELT reports instead of presstv.ir; EU-sanctioned host; GDELT titles only,coverage analysis,no
 english.news.cn,,Xinhua (English),CN,en,state_foreign,,no,,,gdelt,A,proposed,Added 8 Nov after the coverage analysis found no Russian state outlets in the registry; Chinese state wire in English; the host GDELT reports,coverage analysis,no
+sputniknews.lat,,Sputnik Mundo,RU,es,state_foreign,,no,,,gdelt,A,proposed,"Sputnik Spanish; gap analysis 8 Nov; blocked from UA networks, GDELT titles + Common Crawl",gap analysis 8 Nov,no
+kp.ru,,Комсомольская правда,RU,ru,state_foreign,,no,,,gdelt,A,proposed,"State-aligned tabloid; gap analysis 8 Nov; blocked from UA networks, GDELT titles + Common Crawl",gap analysis 8 Nov,no
+1tv.ru,,Первый канал,RU,ru,state_foreign,,no,,,gdelt,A,proposed,"State TV; gap analysis 8 Nov; blocked from UA networks, GDELT titles + Common Crawl",gap analysis 8 Nov,no
+tsargrad.tv,,Царьград,RU,ru,fringe,,no,,,gdelt,A,proposed,"Nationalist Orthodox TV, sanctioned; gap analysis 8 Nov; blocked from UA networks, GDELT titles + Common Crawl",gap analysis 8 Nov,no
+tsn.ua,,ТСН,UA,uk,mainstream,,no,,,sitemap,A,proposed,1+1 news; gap analysis 8 Nov,gap analysis 8 Nov,no
+censor.net,,Цензор.НЕТ,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+zn.ua,,Дзеркало тижня,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+lb.ua,,LB.ua,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+hromadske.ua,,Громадське,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+espreso.tv,,Еспресо,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+focus.ua,,Фокус,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+24tv.ua,,24 Канал,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
+glavcom.ua,,Главком,UA,uk,mainstream,,no,,,sitemap,A,proposed,gap analysis 8 Nov,gap analysis 8 Nov,no
