@@ -57,7 +57,7 @@ def cmd_direct(args) -> int:
     from .collectors.direct.collector import load_seeds
     seeds = load_seeds(args.seed, registry) if args.seed else None
     col = DirectCollector(args.out, registry=registry, max_sitemaps=args.max_sitemaps,
-                          max_articles=args.max_articles, seeds=seeds)
+                          max_articles=args.max_articles, seeds=seeds, interval=args.interval)
     reports = col.collect(outlets, args.start, end, probe=args.probe, workers=args.workers)
     print(f"{'outlet':28} {'method':10} {'window':>7} {'cands':>6} {'seed':>5} {'kept':>5} {'title':>5} "
           f"{'refused':>7} {'retry':>5}  suggested")
@@ -145,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--max-sitemaps", type=int, default=5000, help="sitemap files to read per outlet")
     d.add_argument("--max-articles", type=int, default=20000, help="articles to fetch per outlet")
     d.add_argument("--workers", type=int, default=6, help="domains crawled in parallel (1 req/s each)")
+    d.add_argument("--interval", type=float, default=1.0,
+                   help="seconds between requests to one outlet (raise it for outlets that throttle us)")
     d.add_argument("--seed", help="Parquet file or folder with extra article URLs to fetch, e.g. GDELT output")
     d.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     d.add_argument("--out", default="data")
