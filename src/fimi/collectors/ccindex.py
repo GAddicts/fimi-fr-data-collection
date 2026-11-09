@@ -80,8 +80,11 @@ class CCIndex:
     def crawls(self, start: dt.date, end: dt.date, after_days: int = 45) -> list[dict]:
         """Crawls that ran between the window start and ``after_days`` past its end."""
         r = self._get(INDEX + "collinfo.json")
+        if r is None or not r.ok:
+            raise RuntimeError(f"Common Crawl index unavailable (collinfo.json: "
+                               f"{r.status_code if r is not None else 'no answer'}); nothing was checked")
         out = []
-        for c in r.json() if r is not None and r.ok else []:
+        for c in r.json():
             if not c["id"].startswith("CC-MAIN-"):
                 continue
             frm = dt.datetime.fromisoformat(c["from"].replace("Z", "+00:00")).date()
@@ -299,6 +302,9 @@ class ArchiveRun:
         return rep
 
     def run(self, outlets: list[Outlet]) -> list[OutletReport]:
+        self._crawls = self.cc.crawls(self.start, self.end)  # fails loudly if the index is down
+        if not self._crawls:
+            raise RuntimeError("no Common Crawl crawls overlap the window")
         reports = []
         for o in outlets:
             try:
