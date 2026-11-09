@@ -91,7 +91,7 @@ def cmd_ccindex(args) -> int:
     end = args.end or dt.datetime.now(dt.timezone.utc).date()
     seeds = load_seeds(args.seed, registry) if args.seed else None
     run = ArchiveRun(args.out, args.start, end, seeds=seeds, max_articles=args.max_articles,
-                     slug_filter=not args.no_slug_filter)
+                     slug_filter=not args.no_slug_filter, exact=args.exact)
     for r in run.run(outlets):
         print(f"{r.key[:28]:28} captures {r.entries_in_window:7} cands {r.candidates:6} seed {r.seeded:5} "
               f"text {r.relevant:5} title {r.title_only:5} off-topic {r.not_relevant:5}  {r.note[:60]}")
@@ -168,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--no-slug-filter", action="store_true",
                    help="read every archived article URL in the window, not only those whose slug matches")
     c.add_argument("--max-articles", type=int, default=5000, help="archived pages to read per outlet")
+    c.add_argument("--exact", action="store_true",
+                   help="look up only the --seed URLs, one small index query each (when outlet-wide queries time out)")
     c.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     c.add_argument("--out", default="data")
     c.set_defaults(func=cmd_ccindex)

@@ -127,6 +127,29 @@ class CCIndex:
         log.info("%s %s: %d pages, %d captures", crawl["id"], pattern, pages, len(out))
         return out
 
+    def lookup(self, crawl: dict, url: str) -> list[dict]:
+        """Captures of one exact URL in one crawl: a light query, for when prefix queries time out."""
+        import hashlib
+        f = self.cache / crawl["id"] / "exact" / f"{hashlib.sha1(url.encode()).hexdigest()}.jsonl"
+        if f.exists():
+            body = f.read_text()
+        else:
+            r = self._get(crawl["cdx-api"], {"url": url, "output": "json",
+                                             "fl": "url,timestamp,status,mime,filename,offset,length",
+                                             "filter": ["status:200", "mime:text/html"]}, timeout=60)
+            if r is None or r.status_code not in (200, 404):
+                return []
+            body = r.text if r.status_code == 200 else ""
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body)
+        out = []
+        for line in body.splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+        return out
+
     def fetch(self, rec: dict) -> tuple[int, bytes, dict]:
         """The archived HTTP response for one CDX record: (status, body, headers)."""
         off, length = int(rec["offset"]), int(rec["length"])
@@ -209,6 +232,8 @@ class ArchiveRun:
     seeds: dict | None = None
     max_articles: int = 5000
     slug_filter: bool = True
+    exact: bool = False
+    """Look up only the seed URLs one by one instead of listing the whole outlet."""
 
     def __post_init__(self):
         self.out = Path(self.out)
@@ -226,8 +251,12 @@ class ArchiveRun:
             log.info("crawls: %s", [c["id"] for c in self._crawls])
         captures: dict[str, dict] = {}
         pattern = f"{outlet.row['domain']}{outlet.prefix}/*"
+        seed_urls = [e.url for e in (self.seeds or {}).get(outlet.row["domain"].lower(), [])
+                     if outlet.owns(e.url) and is_article_url(e.url)]
         for crawl in self._crawls:
-            for rec in self.cc.records(crawl, pattern):
+            recs = ([r for u in seed_urls for r in self.cc.lookup(crawl, u)] if self.exact
+                    else self.cc.records(crawl, pattern))
+            for rec in recs:
                 url = rec["url"]
                 if url not in captures or rec["timestamp"] < captures[url]["timestamp"]:
                     captures[url] = rec
