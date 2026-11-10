@@ -1,0 +1,38 @@
+# Keyword lists, one table per language (contract 3 of 3 from the work-split doc).
+# DRAFT: sign off on the kickoff call. A and B must use the same lists.
+#
+# A query matches when an article has at least one `place` term AND at least
+# one `topic` term. Multi-word terms are matched as phrases.
+# GDELT ignores terms shorter than 3 letters and is not accent-sensitive.
+
+[fr]
+place = ["France", "Macron", "Paris", "Élysée", "Matignon"]
+topic = ["grève", "manifestation", "manifestants", "étudiants", "mobilisation", "pouvoir d'achat", "coût de la vie", "prix du carburant", "émeutes", "casseurs"]
+
+[en]
+place = ["France", "French", "Macron", "Paris"]
+topic = ["protest", "protesters", "strike", "students", "cost of living", "fuel prices", "riots", "unrest", "demonstration"]
+
+[de]
+place = ["Frankreich", "französisch", "Macron", "Paris"]
+topic = ["Protest", "Proteste", "Streik", "Studenten", "Demonstration", "Lebenshaltungskosten", "Spritpreise", "Krawalle", "Unruhen"]
+
+[es]
+place = ["Francia", "francés", "Macron", "París"]
+topic = ["protesta", "protestas", "huelga", "estudiantes", "manifestación", "coste de la vida", "precio del combustible", "disturbios"]
+
+[it]
+place = ["Francia", "francese", "Macron", "Parigi"]
+topic = ["protesta", "proteste", "sciopero", "studenti", "manifestazione", "carovita", "costo della vita", "prezzo del carburante", "scontri"]
+
+[pl]
+place = ["Francja", "Francji", "francuski", "Macron", "Paryż", "Paryżu"]
+topic = ["protest", "protesty", "strajk", "studenci", "demonstracja", "koszty życia", "ceny paliw", "zamieszki"]
+
+[uk]
+place = ["Франція", "Франції", "Макрон", "Париж"]
+topic = ["протест", "протести", "страйк", "студенти", "демонстрація", "вартість життя", "ціни на пальне", "заворушення"]
+
+[ru]
+place = ["Франция", "Франции", "Макрон", "Париж"]
+topic = ["протест", "протесты", "забастовка", "студенты", "демонстрация", "стоимость жизни", "цены на топливо", "беспорядки"]

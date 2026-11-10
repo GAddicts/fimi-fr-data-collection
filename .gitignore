@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Collected data stays out of git (shared bucket TBD)
+/data/
