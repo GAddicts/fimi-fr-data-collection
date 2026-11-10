@@ -93,6 +93,10 @@ are typed (`control`, `alignment`, `role`, `sanctioned`, `audience`).
 
 To backfill named outlets through GDELT (one query per outlet over the whole
 window): `fimi -v gdelt --domain lesoir.be,pap.pl --interval 15 --out data/gdelt`.
+Caveat found on 10 Nov: `domainis:` queries came back empty even for Le Monde and
+franceinfo, and a sample of GKG files had no rows from Le Monde, Le Figaro,
+franceinfo, Reuters, AP, the Telegraph or the Daily Mail. GDELT no longer sees
+these outlets, so it cannot fill their gaps; RT and TASS are absent too.
 
 ## Layout
 
