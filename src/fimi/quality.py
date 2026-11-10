@@ -178,7 +178,8 @@ def _phash(p: str) -> str:
 
 def strip_boilerplate(rows: list[dict], min_share: float = 0.05, min_docs: int = 5) -> dict[str, int]:
     """Drop paragraphs that recur across an outlet's pages (newsletter blurbs, credits,
-    'read also' boxes). Returns characters removed per doc_id."""
+    'read also' boxes). Returns characters removed per doc_id. A page whose whole
+    text was boilerplate keeps its text: it is a template page (see find_templates)."""
     by_outlet: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         if r.get("text"):
@@ -201,9 +202,10 @@ def strip_boilerplate(rows: list[dict], min_share: float = 0.05, min_docs: int =
                     gone += len(p)
                 else:
                     keep.append(p)
-            if gone:
+            new = "\n".join(keep).strip()
+            if gone and new:
                 removed[r["doc_id"]] = gone
-                r["text"] = "\n".join(keep).strip() or None
+                r["text"] = new
     return removed
 
 
@@ -314,6 +316,13 @@ def run(rows: list[dict], gdelt_seen: dict[str, dt.datetime], base: Path,
     matchers = {lang: Matcher(kw) for lang, kw in keywords.items()}
     src = {r["doc_id"]: (lookup_source(registry, r["canonical_url"]) or {}) for r in rows}
     stats: Counter = Counter()
+
+    # 0. outlet typing from the current registry (rows keep what the collector saw)
+    for r in rows:
+        s = src[r["doc_id"]]
+        if s.get("source_type") and s["source_type"] != r.get("source_type"):
+            r["source_type"] = s["source_type"]
+            stats["source_type_updated"] += 1
 
     # 1. times, from the cached page where we have one
     times = {}

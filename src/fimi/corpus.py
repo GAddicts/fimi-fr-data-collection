@@ -306,7 +306,7 @@ def build(roots: list[str | Path], out: str | Path, crosslang: bool = False, qua
     ``articles.parquet``, ``doc_meta.parquet``, ``copies.parquet``,
     ``crosslang_links.parquet`` (with ``crosslang``) and ``manifest.json``."""
     import json
-    roots = [Path(r) for r in roots]
+    roots = [Path(r) for r in roots if Path(r).exists()]
     out = Path(out)
     rejected: set[str] = set()
     for root in roots:

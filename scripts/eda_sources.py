@@ -1,4 +1,4 @@
-"""Source profile of the merged corpus (EDA, 9 Nov 2026).
+"""Source profile of the merged corpus (EDA, 9 Nov 2026; revised 10 Nov after the expert review).
 
     python scripts/eda_sources.py data/corpus config/sources.csv data/analysis/sources
 
@@ -7,6 +7,12 @@ source registry, and writes aggregate tables only (counts, shares, lengths,
 dates). No article text or titles are written, so the output is safe to share
 even though the corpus holds text from EU-sanctioned outlets. Text is read only
 to measure its length, find wire credits and check the script.
+
+10 Nov revision: times come from ``doc_meta.parquet`` when the corpus has it
+(``published_at_source``; GDELT seen times and date-only rows are not clock
+times), days are Paris days, 6 and 7 Nov are marked partial, peaks count
+active outlets rather than rows, and group shares get outlet-bootstrap
+intervals because a few outlets dominate each group.
 """
 from __future__ import annotations
 
@@ -28,8 +34,11 @@ PHASES = [  # anchors from the work-split doc
     ("1 Sep to 16 Oct (build-up)", dt.date(2026, 9, 1), dt.date(2026, 10, 16)),
     ("17 to 23 Oct (first weekend)", dt.date(2026, 10, 17), dt.date(2026, 10, 23)),
     ("24 to 31 Oct (second weekend)", dt.date(2026, 10, 24), dt.date(2026, 10, 31)),
-    ("1 to 7 Nov", dt.date(2026, 11, 1), dt.date(2026, 11, 7)),
+    ("1 to 5 Nov", dt.date(2026, 11, 1), dt.date(2026, 11, 5)),
+    ("6 to 7 Nov (partial: sitemap collection stopped 5 Nov)", dt.date(2026, 11, 6), dt.date(2026, 11, 7)),
 ]
+LAST_COMPLETE_DAY = dt.date(2026, 11, 5)
+RELIABLE_TIME = {"page_meta", "feed"}
 
 
 WIRES = {  # same patterns as fimi.corpus.WIRES
@@ -43,7 +52,8 @@ WIRES = {  # same patterns as fimi.corpus.WIRES
 _WIRE_RX = {k: re.compile(v) for k, v in WIRES.items()}
 OWN = {"ANSA": "ANSA", "EFE": "EFE", "Europa Press": "Europa Press", "RIA Novosti": "RIA Novosti",
        "Ukrinform": "Укрінформ", "UNIAN": "UNIAN", "Xinhua": "Xinhua (English)", "Anadolu": "Anadolu Agency"}
-GROUPS = ["Russian outlets", "Other foreign state media", "International press", "French domestic press"]
+GROUPS = ["Russian outlets", "Other foreign state media", "International press", "French domestic press",
+          "French outlets in other languages"]
 _CYR = re.compile("[а-яА-ЯёЁіїєґІЇЄҐ]")
 _UK = re.compile("[іїєґІЇЄҐ]")
 
@@ -68,9 +78,29 @@ def source_group(r: dict) -> str:
         return GROUPS[0]
     if r["source_type"] == "state_foreign":
         return GROUPS[1]
-    if r["language"] == "fr" and r["country"] == "FR":
-        return GROUPS[3]
+    if r["country"] == "FR":
+        return GROUPS[3] if r["language"] == "fr" else GROUPS[4]
     return GROUPS[2]
+
+
+def boot_share(rs: list[dict], pred, reps: int = 2000, seed: int = 7) -> tuple[float, float, float]:
+    """Pooled share of rows with pred(row), and a 95% interval from resampling outlets."""
+    import random
+    by = C.defaultdict(list)
+    for r in rs:
+        by[r["source_name"]].append(pred(r))
+    outlets = list(by.values())
+    if not outlets:
+        return 0.0, 0.0, 0.0
+    rnd = random.Random(seed)
+    sims = []
+    for _ in range(reps):
+        pick = [outlets[rnd.randrange(len(outlets))] for _ in outlets]
+        n = sum(len(o) for o in pick)
+        sims.append(sum(sum(o) for o in pick) / n if n else 0)
+    sims.sort()
+    pooled = sum(sum(o) for o in outlets) / sum(len(o) for o in outlets)
+    return round(pooled, 3), round(sims[int(0.025 * reps)], 3), round(sims[int(0.975 * reps)], 3)
 
 
 def write(path: Path, header: list[str], rows: list[list]) -> None:
@@ -91,16 +121,29 @@ def main(corpus: str, registry: str, out: str) -> None:
     by_name = {r["name"]: r for r in reg}
     rows = pq.read_table(Path(corpus) / "articles.parquet").to_pylist()
     copies = pq.read_table(Path(corpus) / "copies.parquet").to_pylist()
+    meta_path = Path(corpus) / "doc_meta.parquet"
+    meta = {m["doc_id"]: m for m in pq.read_table(meta_path).to_pylist()} if meta_path.exists() else {}
     for r in rows:
         g = by_name.get(r["source_name"], {})
+        m = meta.get(r["doc_id"], {})
         r["country"] = g.get("country") or "??"
+        r["source_type"] = g.get("source_type") or r["source_type"]
+        r["control"] = g.get("control") or "?"
         r["paywall"] = g.get("paywall") or "?"
-        r["sanctioned"] = "sanction" in (g.get("flags") or "").lower()
+        r["sanctioned"] = (g.get("sanctioned") == "yes") if "sanctioned" in g else "sanction" in (g.get("flags") or "").lower()
         r["validation"] = g.get("is_validation_set") == "yes"
         r["has_text"] = bool(r["text"])
         r["n_chars"] = len(r["text"] or "")
-        r["day"] = r["published_at"].date()
+        r["time_source"] = m.get("published_at_source") or ("gdelt_seen" if r["collection_method"] == "gdelt" else "unknown")
+        r["day"] = m.get("pub_day_paris") or r["published_at"].date()
         r["midnight"] = (r["published_at"].hour, r["published_at"].minute, r["published_at"].second) == (0, 0, 0)
+        # a clock time we can use for lags: the outlet's own (page or feed), not GDELT's or a bare date
+        r["reliable_time"] = (r["time_source"] in RELIABLE_TIME and not r["midnight"]) if meta else (
+            not r["midnight"] and r["collection_method"] != "gdelt")
+        r["text_status"] = m.get("text_status") or ("full" if r["text"] else "title_only")
+        r["page_kind"] = m.get("page_kind") or "article"
+        r["lang_detected"] = m.get("lang_detected")
+        r["lang_conf"] = m.get("lang_confidence") or 0
         r["group"] = source_group(r)
         r["credits"] = wire_credit(r["text"], r["source_name"])
         r["reads_as_russian"] = r["language"] == "uk" and r["has_text"] and looks_russian(r["text"])
@@ -130,9 +173,9 @@ def main(corpus: str, registry: str, out: str) -> None:
                 len({r["source_name"] for r in rs}),
                 len({r["day"] for r in rs}), len({r["day"] for r in t}),
                 str(min(r["day"] for r in rs)), str(max(r["day"] for r in rs)),
-                pct(sum(r["midnight"] for r in rs), len(rs))]
+                pct(sum(not r["reliable_time"] for r in rs), len(rs))]
     SH = ["rows", "with_text", "title_only", "share_text", "median_text_chars", "outlets",
-          "days_with_rows", "days_with_text", "first_day", "last_day", "share_midnight_timestamp"]
+          "days_with_rows", "days_with_text", "first_day", "last_day", "share_no_reliable_clock_time"]
 
     # ---- by type / language / country / method / paywall
     reg_n = C.Counter(r["source_type"] for r in reg)
@@ -196,8 +239,9 @@ def main(corpus: str, registry: str, out: str) -> None:
 
     # ---- timeline
     gd = group(lambda r: r["day"])
-    write(out_dir / "by_day.csv", ["day", "rows", "with_text"] + LANGS + TYPES,
-          [[str(d), len(gd[d]), sum(r["has_text"] for r in gd[d])]
+    write(out_dir / "by_day.csv", ["day", "partial", "rows", "with_text", "active_outlets"] + LANGS + TYPES,
+          [[str(d), "yes" if d > LAST_COMPLETE_DAY else "no", len(gd[d]), sum(r["has_text"] for r in gd[d]),
+            len({r["source_name"] for r in gd[d]})]
            + [sum(r["language"] == l for r in gd[d]) for l in LANGS]
            + [sum(r["source_type"] == t for r in gd[d]) for t in TYPES] for d in all_days])
     ph_rows = []
@@ -208,16 +252,39 @@ def main(corpus: str, registry: str, out: str) -> None:
                        + [sum(r["language"] == l for r in rs) for l in LANGS]
                        + [sum(r["source_type"] == t for r in rs) for t in TYPES])
     write(out_dir / "by_phase.csv", ["phase", "days", "rows", "rows_per_day", "share_of_corpus"] + LANGS + TYPES, ph_rows)
-    peak = lambda rs: (lambda c: (str(c.most_common(1)[0][0]), c.most_common(1)[0][1]))(C.Counter(r["day"] for r in rs))
+    def peak(rs):
+        """Day with the most active outlets (rows per day would let one prolific outlet set the peak)."""
+        act = C.defaultdict(set)
+        for r in rs:
+            if r["day"] <= LAST_COMPLETE_DAY:
+                act[r["day"]].add(r["source_name"])
+        if not act:
+            return None
+        d = max(act, key=lambda k: (len(act[k]), k))
+        return (str(d), len(act[d]))
     summary["peak_day"] = peak(rows)
     summary["peak_day_by_language"] = {l: peak([r for r in rows if r["language"] == l]) for l in LANGS}
     summary["peak_day_by_type"] = {t: peak([r for r in rows if r["source_type"] == t]) for t in TYPES}
     summary["rows_in_october_fr_en"] = sum(r["day"].month == 10 and r["language"] in ("fr", "en") for r in rows)
     summary["rows_in_october"] = sum(r["day"].month == 10 for r in rows)
-    # first date each language x type cell has 3+ articles in a day (when coverage "starts")
-    hours = C.Counter(r["published_at"].hour for r in rows if not r["midnight"])
-    summary["share_midnight_timestamp"] = pct(sum(r["midnight"] for r in rows), n)
-    summary["hour_utc_histogram_non_midnight"] = {h: hours[h] for h in range(24)}
+    hours = C.Counter(r["published_at"].hour for r in rows if r["reliable_time"])
+    summary["share_no_reliable_clock_time"] = pct(sum(not r["reliable_time"] for r in rows), n)
+    summary["time_source"] = dict(C.Counter(r["time_source"] for r in rows))
+    summary["share_reliable_clock_time_by_language"] = {
+        l: pct(sum(r["reliable_time"] for r in rows if r["language"] == l), sum(r["language"] == l for r in rows))
+        for l in LANGS}
+    summary["hour_utc_histogram_reliable_times"] = {h: hours[h] for h in range(24)}
+    summary["text_status"] = dict(C.Counter(r["text_status"] for r in rows))
+    summary["page_kind"] = dict(C.Counter(r["page_kind"] for r in rows))
+    summary["lang_detected_differs_conf_0_9"] = dict(C.Counter(
+        f'{r["language"]}->{r["lang_detected"]}' for r in rows
+        if r["lang_detected"] and r["lang_detected"] != r["language"] and r["lang_conf"] >= 0.9).most_common(10))
+    # effective number of outlets per language (1 / Herfindahl), the real sample size for outlet-level claims
+    summary["effective_outlets_by_language"] = {}
+    for l in LANGS:
+        c = C.Counter(r["source_name"] for r in rows if r["language"] == l)
+        tot_l = sum(c.values())
+        summary["effective_outlets_by_language"][l] = round(1 / sum((v / tot_l) ** 2 for v in c.values()), 1) if tot_l else 0
 
     # ---- title-only rows
     g2 = group(lambda r: r["source_name"])
@@ -249,7 +316,7 @@ def main(corpus: str, registry: str, out: str) -> None:
             if first:
                 first_type[first["source_type"]] += 1
                 for r in rs:
-                    if r["doc_id"] != first["doc_id"] and not r["midnight"] and not first["midnight"]:
+                    if r["doc_id"] != first["doc_id"] and r["reliable_time"] and first["reliable_time"]:
                         lag_hours.append((r["published_at"] - first["published_at"]).total_seconds() / 3600)
         if len({r["language"] for r in rs}) > 1:
             cross_lang += 1
@@ -303,10 +370,13 @@ def main(corpus: str, registry: str, out: str) -> None:
             "rows": len(rs), "outlets": len({r["source_name"] for r in rs}),
             "september_rows_per_day": round(len(sep) / 30, 1),
             "share_on_or_after_17_oct": pct(sum(r["day"] >= dt.date(2026, 10, 17) for r in rs), len(rs)),
+            "share_on_or_after_17_oct_outlet_bootstrap": boot_share(rs, lambda r: r["day"] >= dt.date(2026, 10, 17)),
+            "effective_outlets": (lambda c: round(1 / sum((v / len(rs)) ** 2 for v in c.values()), 1) if rs else 0)(
+                C.Counter(r["source_name"] for r in rs)),
             "peak_day": peak(rs)}
     sm = C.Counter(r["day"] for r in rows if r["collection_method"] == "sitemap")
     summary["sitemap_rows_last_days"] = {str(d): sm[d] for d in all_days[-5:]}
-    summary["rows_after_5_nov"] = sum(r["day"] > dt.date(2026, 11, 5) for r in rows)
+    summary["rows_after_5_nov"] = sum(r["day"] > LAST_COMPLETE_DAY for r in rows)
 
     # ---- concentration inside each language
     conc = []
@@ -332,31 +402,25 @@ def main(corpus: str, registry: str, out: str) -> None:
     write(out_dir / "wire_credit_all_texts.csv", ["agency", "texts"] + TYPES, [[a, v] + [cred_t[a][t] for t in TYPES] for a, v in cred.most_common()])
     summary["share_of_texts_crediting_a_wire_by_type"] = {t: pct(any_t[t], texts_t[t]) for t in TYPES if texts_t[t]}
 
-    # ---- copy groups without the largest one (it chains unrelated stories)
-    big = max(groups, key=lambda k: len(groups[k]))
-    big_rows = [by_id[m["doc_id"]] for m in groups[big]]
-    rest = {k: v for k, v in groups.items() if k != big}
-    multi = [v for v in rest.values() if len({by_id[m["doc_id"]]["source_name"] for m in v}) > 1]
-    single = [v for v in rest.values() if len({by_id[m["doc_id"]]["source_name"] for m in v}) == 1]
-    lags = sorted((by_id[m["doc_id"]]["published_at"] - by_id[v[0]["first_doc_id"]]["published_at"]).total_seconds() / 3600
-                  for v in multi for m in v if m["doc_id"] != v[0]["first_doc_id"])
-    summary["copies_largest_group"] = {
-        "rows": len(big_rows), "outlets": len({r["source_name"] for r in big_rows}),
-        "languages": len({r["language"] for r in big_rows}),
-        "first_day": str(min(r["day"] for r in big_rows)), "last_day": str(max(r["day"] for r in big_rows)),
-        "kinds": dict(C.Counter(m["kind"] for m in groups[big]))}
-    summary["copies_without_largest_group"] = {
-        "groups": len(rest), "rows": sum(len(v) for v in rest.values()),
+    # ---- copy groups (anchor-based since 10 Nov, so no group chains unrelated stories)
+    multi = [v for v in groups.values() if len({by_id[m["doc_id"]]["source_name"] for m in v if m["doc_id"] in by_id}) > 1]
+    single = [v for v in groups.values() if len({by_id[m["doc_id"]]["source_name"] for m in v if m["doc_id"] in by_id}) == 1]
+    lags = sorted(m["hours_after_first"] for v in multi for m in v
+                  if m["doc_id"] != m["first_doc_id"] and m.get("hours_after_first") is not None
+                  and by_id[m["doc_id"]]["reliable_time"] and by_id[m["first_doc_id"]]["reliable_time"])
+    summary["copy_groups"] = {
+        "groups": len(groups), "largest_group": max((len(v) for v in groups.values()), default=0),
         "cross_outlet_groups": len(multi), "cross_outlet_rows": sum(len(v) for v in multi),
         "same_outlet_groups": len(single), "same_outlet_rows": sum(len(v) for v in single),
         "same_outlet_rows_by_outlet": dict(C.Counter(by_id[m["doc_id"]]["source_name"] for v in single for m in v).most_common(8)),
-        "median_lag_hours_after_first": round(S.median(lags), 1) if lags else None,
+        "median_lag_hours_after_first_reliable_times": round(S.median(lags), 1) if lags else None,
+        "lag_pairs": len(lags),
         "first_mover_type": dict(C.Counter(by_id[v[0]["first_doc_id"]]["source_type"] for v in multi).most_common())}
 
     # ---- odd rows
     summary["texts_over_20k_chars"] = sum(r["n_chars"] > 20000 for r in rows)
     summary["uk_rows_that_read_as_russian"] = sum(r["reads_as_russian"] for r in rows)
-    summary["rows_gdelt_seen_time"] = sum(r["collection_method"] == "gdelt" for r in rows)
+    summary["rows_gdelt_seen_time"] = sum(r["time_source"] == "gdelt_seen" for r in rows)
     summary["rows_midnight_timestamp"] = sum(r["midnight"] for r in rows)
 
     json.dump(summary, open(out_dir / "summary.json", "w"), indent=2, ensure_ascii=False, default=str)

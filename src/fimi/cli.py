@@ -183,7 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(func=cmd_ccindex)
 
     m = sub.add_parser("corpus", help="merge all collectors into one table and find wire copies")
-    m.add_argument("roots", nargs="*", default=["data", "data/gdelt"], help="folders with articles/ (and direct/)")
+    m.add_argument("roots", nargs="*", default=["data", "data/gdelt", "data/warp", "data/warp-ru"],
+                   help="folders with articles/ (and direct/); missing ones are skipped")
     m.add_argument("--out", default="data/corpus")
     m.add_argument("--crosslang", action="store_true",
                    help="also write cross-language title links (needs the crosslang extra)")
