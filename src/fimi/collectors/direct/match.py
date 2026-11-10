@@ -31,12 +31,14 @@ class Matcher:
     keywords: Keywords
 
     def __post_init__(self):
-        def rx(terms):
+        def rx(terms, infix=False):
             alts = sorted({re.escape(normalize(t)) for t in terms}, key=len, reverse=True)
-            # word start; Cyrillic and Latin both count as word characters for \b in Python
-            return re.compile(r"(?<!\w)(" + "|".join(alts) + r")", re.UNICODE) if alts else None
+            # word start; Cyrillic and Latin both count as word characters for \b in Python.
+            # With infix, a term may also start inside a word (German "Schülerproteste").
+            start = "" if infix else r"(?<!\w)"
+            return re.compile(start + "(" + "|".join(alts) + r")", re.UNICODE) if alts else None
         self._place = rx(self.keywords.place)
-        self._topic = rx(self.keywords.topic)
+        self._topic = rx(self.keywords.topic, self.keywords.topic_infix)
         self._by_norm = {normalize(t): t for t in self.keywords.all}
 
     def terms(self, text: str) -> tuple[list[str], list[str]]:

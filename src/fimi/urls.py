@@ -6,6 +6,7 @@ article found by A (direct) and B (aggregators) will not merge.
 from __future__ import annotations
 
 import hashlib
+import html
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 # Query parameters that only track the click and never change the page.
@@ -29,7 +30,8 @@ def canonicalize_url(url: str) -> str:
     tracking parameters and a trailing slash, and sorts the remaining query.
     It does not follow redirects; resolve those before calling this.
     """
-    parts = urlsplit(url.strip())
+    # URLs scraped out of HTML sometimes keep "&amp;", which hides tracking keys
+    parts = urlsplit(html.unescape(url.strip()))
     scheme = (parts.scheme or "https").lower()
     if scheme == "http":
         scheme = "https"

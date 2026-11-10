@@ -40,6 +40,11 @@ def cmd_gdelt(args) -> int:
     if unknown:
         sys.exit(f"unknown language codes: {sorted(unknown)}; use {sorted(GDELT_LANG)}")
     end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    if args.domain:
+        from .collectors.gdelt_doc import HttpFetcher
+        files = Collector(args.out, fetch=HttpFetcher(min_interval=args.interval, retries=6)).collect_domains(args.domain.split(","), args.start, end)
+        print(f"wrote {len(files)} files under {args.out}/articles")
+        return 0
     files = Collector(args.out).collect(langs, args.start, end)
     print(f"wrote {len(files)} files under {args.out}/articles")
     return 0
@@ -101,10 +106,10 @@ def cmd_ccindex(args) -> int:
 
 def cmd_corpus(args) -> int:
     from .corpus import build
-    stats = build(args.roots, args.out, crosslang=args.crosslang)
+    stats = build(args.roots, args.out, crosslang=args.crosslang, quality_pass=not args.no_quality)
     for k, v in stats.items():
-        print(f"{k:20} {v}")
-    print(f"wrote {args.out}/articles.parquet and {args.out}/copies.parquet")
+        print(f"{k:32} {v}")
+    print(f"wrote {args.out}: articles, doc_meta, copies, manifest.json")
     return 0
 
 
@@ -131,6 +136,9 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
     g.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
     g.add_argument("--lang", help="comma-separated ISO codes, default all 8")
+    g.add_argument("--domain", help="comma-separated registry keys or domains: one keyword query per outlet "
+                                    "over the whole window instead of per-language queries")
+    g.add_argument("--interval", type=float, default=5.5, help="seconds between API requests")
     g.add_argument("--out", default="data")
     g.set_defaults(func=cmd_gdelt)
 
@@ -175,10 +183,13 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(func=cmd_ccindex)
 
     m = sub.add_parser("corpus", help="merge all collectors into one table and find wire copies")
-    m.add_argument("roots", nargs="*", default=["data", "data/gdelt"], help="folders with articles/ (and direct/)")
+    m.add_argument("roots", nargs="*", default=["data", "data/gdelt", "data/warp", "data/warp-ru"],
+                   help="folders with articles/ (and direct/); missing ones are skipped")
     m.add_argument("--out", default="data/corpus")
     m.add_argument("--crosslang", action="store_true",
-                   help="also match titles across languages (needs the crosslang extra)")
+                   help="also write cross-language title links (needs the crosslang extra)")
+    m.add_argument("--no-quality", action="store_true",
+                   help="skip the quality pass (re-dating, boilerplate, flags, language detection)")
     m.set_defaults(func=cmd_corpus)
 
     e = sub.add_parser("exorde", help="convert Veronika's Exorde JSONL exports to Parquet")

@@ -82,6 +82,18 @@ What the October 2026 cut holds (`data/raw/fr`, profiled 5 Nov):
 - Usernames are dropped by default (`--keep-pii` keeps them); `author` is already a hash.
 - Likes, followers and post type are missing for most rows, so don't build on engagement.
 
+## Corpus build and analysis rules
+
+`fimi corpus` merges all collectors, fixes publication times from the cached
+pages, strips outlet boilerplate, flags template pages, live blogs, show pages
+and fact-check sections, detects language, and groups copies around an anchor.
+See [docs/corpus.md](docs/corpus.md) for the output files and the rules for
+analysis, and [docs/source-typing.md](docs/source-typing.md) for how outlets
+are typed (`control`, `alignment`, `role`, `sanctioned`, `audience`).
+
+To backfill named outlets through GDELT (one query per outlet over the whole
+window): `fimi -v gdelt --domain lesoir.be,pap.pl --interval 15 --out data/gdelt`.
+
 ## Layout
 
 ```

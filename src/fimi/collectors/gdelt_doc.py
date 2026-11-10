@@ -60,6 +60,22 @@ def build_query(lang: str, kw: Keywords) -> str:
     return f"{_group(kw.place)} {_group(kw.topic)} sourcelang:{GDELT_LANG[lang]}"
 
 
+DOMAIN_CHUNK = 6  # topic terms per domain query; longer OR lists get "query too long"
+
+
+def build_domain_queries(kw: Keywords, domain: str, *, domestic: bool = False) -> list[str]:
+    """Keyword queries restricted to one outlet (``domainis:`` is exact; ``domain:``
+    is a substring match, so ``domain:rt.com`` also returns breitbart.com).
+    The topic list is split into chunks to stay under GDELT's query length limit.
+    French outlets rarely name France, so for them a topic term is enough."""
+    out = []
+    for i in range(0, len(kw.topic), DOMAIN_CHUNK):
+        topic = _group(kw.topic[i:i + DOMAIN_CHUNK])
+        q = topic if domestic else f"{_group(kw.place)} {topic}"
+        out.append(f"{q} domainis:{domain}")
+    return out
+
+
 def _fmt(t: dt.datetime) -> str:
     return t.astimezone(UTC).strftime("%Y%m%d%H%M%S")
 
@@ -123,8 +139,10 @@ class Collector:
     def _raw_path(self, lang: str, start: dt.datetime, end: dt.datetime) -> Path:
         return self.out / "raw" / "gdelt_doc" / lang / f"{_fmt(start)}_{_fmt(end)}.json"
 
-    def _query(self, lang: str, query: str, start: dt.datetime, end: dt.datetime) -> tuple[list[dict], Path]:
-        raw = self._raw_path(lang, start, end)
+    def _query(self, lang: str, query: str, start: dt.datetime, end: dt.datetime,
+               raw_dir: str | None = None) -> tuple[list[dict], Path]:
+        raw = (self.out / "raw" / "gdelt_doc" / "domain" / raw_dir / f"{_fmt(start)}_{_fmt(end)}.json"
+               if raw_dir else self._raw_path(lang, start, end))
         if raw.exists():
             body = raw.read_text(encoding="utf-8")
         else:
@@ -138,10 +156,10 @@ class Collector:
             return arts, raw
         return _decode(body), raw
 
-    def windows(self, lang: str, query: str, start: dt.datetime, end: dt.datetime
-                ) -> Iterator[tuple[list[dict], Path]]:
+    def windows(self, lang: str, query: str, start: dt.datetime, end: dt.datetime,
+                raw_dir: str | None = None) -> Iterator[tuple[list[dict], Path]]:
         """Yield results for [start, end), splitting windows that hit the 250 cap."""
-        arts, raw = self._query(lang, query, start, end)
+        arts, raw = self._query(lang, query, start, end, raw_dir)
         if len(arts) < MAX_RECORDS or end - start <= MIN_WINDOW:
             if len(arts) >= MAX_RECORDS:
                 log.warning("%s %s-%s still has %d+ articles at 15 min; some are missing",
@@ -152,8 +170,8 @@ class Collector:
         mid = mid.replace(minute=mid.minute - mid.minute % 15, second=0, microsecond=0)
         if mid <= start:
             mid = start + MIN_WINDOW
-        yield from self.windows(lang, query, start, mid)
-        yield from self.windows(lang, query, mid, end)
+        yield from self.windows(lang, query, start, mid, raw_dir)
+        yield from self.windows(lang, query, mid, end, raw_dir)
 
     def to_records(self, arts: list[dict], lang: str, raw: Path, terms: list[str]) -> list[dict]:
         now = dt.datetime.now(UTC)
@@ -194,4 +212,37 @@ class Collector:
             for lang in langs:
                 files += self.collect_day(lang, day)
             day += dt.timedelta(days=1)
+        return files
+
+    def collect_domains(self, keys: list[str], start: dt.date, end: dt.date) -> list[Path]:
+        """Backfill named outlets (registry keys or domains) over the whole window
+        with one ``domainis:`` query each, split only where it hits the 250 cap.
+        For outlets the language queries miss, e.g. foreign-language state media."""
+        files = []
+        t0 = dt.datetime.combine(start, dt.time(), UTC)
+        t1 = dt.datetime.combine(end + dt.timedelta(days=1), dt.time(), UTC)
+        for key in keys:
+            row = self.registry.get(key) or next(
+                (r for k, r in self.registry.items() if k.split("/", 1)[0] == key), None)
+            if row is None:
+                log.warning("%s is not in the registry; skipped", key)
+                continue
+            domain, lang = row["domain"].strip().lower(), row["language"]
+            kw = self.keywords.get(lang)
+            if kw is None:
+                log.warning("%s: no keyword list for %r; skipped", key, lang)
+                continue
+            queries = build_domain_queries(kw, domain, domestic=row.get("country") == "FR")
+            seen: dict[str, dict] = {}
+            try:
+                for n, query in enumerate(queries):
+                    for arts, raw in self.windows(lang, query, t0, t1, raw_dir=f"{domain}/q{n}"):
+                        for rec in self.to_records(arts, lang, raw, list(kw.all)):
+                            seen.setdefault(rec["doc_id"], rec)
+            except GdeltError as e:
+                log.error("%s: %s", domain, e)
+                continue
+            log.info("%s: %d articles", domain, len(seen))
+            if seen:
+                files += write_articles(seen.values(), self.out, name=f"gdelt-domain-{domain}")
         return files
