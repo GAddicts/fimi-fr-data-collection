@@ -41,7 +41,7 @@ def test_copies_finds_same_text_and_same_title():
     assert {d["doc_id"], e["doc_id"]} in groups.values()
     first = {r["doc_id"]: r["first_doc_id"] for r in out}
     assert first[b["doc_id"]] == a["doc_id"]
-    assert stats["text_pairs"] == 1 and stats["title_pairs"] == 1
+    assert stats["text_members"] == 1 and stats["title_members"] == 1
 
 
 def test_wire_credit():
@@ -73,3 +73,29 @@ def test_parse_warc_record():
     status, got, headers = parse_warc_record(raw)
     assert status == 200 and headers["Content-Type"] == "text/html"
     assert got.startswith(body)
+
+
+def _words(seed, n=120):
+    import random
+    rnd = random.Random(seed)
+    vocab = [f"mot{i}" for i in range(5000)]
+    return [rnd.choice(vocab) for _ in range(n)]
+
+
+def test_copies_do_not_chain_through_intermediate_articles():
+    # A~B and B~C share about half their text, A and C share almost nothing:
+    # with anchors, C must not join A's group.
+    w1, w2, w3 = _words(1), _words(2), _words(3)
+    a = rec("https://www.lefigaro.fr/a.html", text=" ".join(w1 + w2), day=18)
+    b = rec("https://www.20minutes.fr/b.html", text=" ".join(w1 + w2[:60] + w3[:60]), day=18)
+    c = rec("https://www.lepoint.fr/c.html", text=" ".join(w2[60:] + w3), day=19)
+    out, stats = copies([a, b, c])
+    group = {r["doc_id"]: r["group_id"] for r in out}
+    assert group.get(c["doc_id"]) != group.get(a["doc_id"])
+
+
+def test_copies_respect_the_time_window():
+    a = rec("https://www.lefigaro.fr/a.html", text=STORY, day=10)
+    b = rec("https://www.20minutes.fr/b.html", text=STORY, day=18)
+    out, _ = copies([a, b])
+    assert out == []

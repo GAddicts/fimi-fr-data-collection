@@ -7,19 +7,25 @@
   have the same article, the row with text wins, then a direct fetch over a
   GDELT row; ``query_terms`` are merged. GDELT rows that the direct collector
   fetched and found off-topic (``direct/rejected.txt``) are dropped.
+- ``<out>/doc_meta.parquet``: per-article quality flags from ``fimi.quality``
+  (where the publication time comes from, text status, page kind, detected
+  language). ``published_at`` and ``text`` in ``articles.parquet`` are the
+  corrected values.
 - ``<out>/copies.parquet``: groups of articles that carry the same story,
-  one row per member: ``doc_id, group_id, group_size, kind, first_doc_id``
-  (the earliest member), plus ``wire_credit`` (agencies the text credits).
+  one row per member: ``doc_id, group_id, group_size, group_outlets, kind,
+  first_doc_id`` (the anchor, i.e. the earliest member), ``hours_after_first``
+  and ``wire_credit`` (agencies the text credits).
+- ``<out>/crosslang_links.parquet`` (with ``--crosslang``): title pairs in
+  different languages with the same meaning. An edge list, not groups.
+- ``<out>/manifest.json``: git commit, inputs hash, output hashes and stats.
 
-Copy detection, from strict to loose:
+Copy detection groups articles around an anchor, within 72 hours of it:
 
 - ``text``: same language, near-identical body (MinHash on word 5-grams,
-  Jaccard >= 0.5). Catches AFP/Reuters/dpa copy run by several outlets.
-- ``title``: same language, same normalized title within 3 days (rows
+  Jaccard >= 0.5 with the anchor). Catches AFP/Reuters/dpa copy run by
+  several outlets. Template pages (``extraction_failed``) are left out.
+- ``title``: same language, same normalized title, another outlet (rows
   without text, mostly GDELT titles).
-- ``crosslang``: different languages, titles with the same meaning within
-  2 days, from a multilingual sentence-embedding model (optional; needs
-  ``pip install sentence-transformers``, run with ``--crosslang``).
 """
 from __future__ import annotations
 
@@ -100,22 +106,11 @@ def merge(rows: list[dict], rejected: set[str]) -> tuple[list[dict], dict]:
 
 
 # ---- copies -----------------------------------------------------------------
-
-class _UF:
-    def __init__(self):
-        self.p: dict[str, str] = {}
-
-    def find(self, x: str) -> str:
-        self.p.setdefault(x, x)
-        while self.p[x] != x:
-            self.p[x] = self.p[self.p[x]]
-            x = self.p[x]
-        return x
-
-    def union(self, a: str, b: str) -> None:
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.p[max(ra, rb)] = min(ra, rb)
+#
+# Groups are built around an anchor (the earliest article of the story): a later
+# article joins a group only if it is close to the group's ANCHOR and within
+# ``window_h`` of it. The old union-find joined any two similar articles, so
+# chains A~B~C~... grew into one group of 1,220 articles spanning the whole window.
 
 
 def _shingles(text: str, n: int = 5, limit: int = 1500) -> set[int]:
@@ -142,33 +137,54 @@ def _minhash(sh: set[int], coeffs) -> tuple[int, ...]:
     return tuple(((a * h + b) % _P).min(axis=1).tolist())
 
 
-def text_copies(rows: list[dict], uf: _UF, kinds: dict, threshold: float = 0.5) -> int:
-    sets, buckets = {}, {}
+def _by_time(rows: list[dict]) -> list[dict]:
+    return sorted((r for r in rows if r.get("published_at")), key=lambda r: (r["published_at"], r["doc_id"]))
+
+
+class _Groups:
+    def __init__(self):
+        self.of: dict[str, str] = {}       # doc_id -> group id (= anchor doc_id)
+        self.kind: dict[str, str] = {}     # doc_id -> anchor | text | title
+
+    def add(self, anchor: str, doc: str, kind: str) -> None:
+        if anchor not in self.of:
+            self.of[anchor] = anchor
+            self.kind[anchor] = "anchor"
+        self.of[doc] = self.of[anchor]
+        self.kind[doc] = kind
+
+
+def text_copies(rows: list[dict], g: _Groups, threshold: float = 0.5, window_h: float = 72,
+                skip: set[str] = frozenset()) -> int:
+    """Same language, near-identical body (MinHash on word 5-grams, Jaccard with the anchor)."""
     coeffs = _coeffs()
-    for r in rows:
-        if not r.get("text") or len(r["text"]) < 300:
+    rows_per = PERMS // BANDS
+    anchors: dict[str, tuple[set, dt.datetime]] = {}
+    buckets: dict[tuple, list[str]] = {}
+    window = dt.timedelta(hours=window_h)
+    n = 0
+    for r in _by_time(rows):
+        if not r.get("text") or len(r["text"]) < 300 or r["doc_id"] in skip:
             continue
         sh = _shingles(r["text"])
-        sets[r["doc_id"]] = sh
         sig = _minhash(sh, coeffs)
-        rows_per = PERMS // BANDS
-        for b in range(BANDS):
-            key = (r.get("language"), b, tuple(sig[b * rows_per:(b + 1) * rows_per]))
-            buckets.setdefault(key, []).append(r["doc_id"])
-    pairs = 0
-    seen = set()
-    for ids in buckets.values():
-        for i in range(1, len(ids)):
-            a, b = ids[0], ids[i]
-            if (a, b) in seen or uf.find(a) == uf.find(b):
+        keys = [(r.get("language"), b, sig[b * rows_per:(b + 1) * rows_per]) for b in range(BANDS)]
+        best, best_j = None, threshold
+        for a in {a for k in keys for a in buckets.get(k, ())}:
+            ash, at = anchors[a]
+            if r["published_at"] - at > window:
                 continue
-            seen.add((a, b))
-            sa, sb = sets[a], sets[b]
-            if len(sa & sb) / len(sa | sb) >= threshold:
-                uf.union(a, b)
-                kinds.setdefault(a, "text"); kinds.setdefault(b, "text")
-                pairs += 1
-    return pairs
+            j = len(sh & ash) / len(sh | ash)
+            if j >= best_j:
+                best, best_j = a, j
+        if best:
+            g.add(best, r["doc_id"], "text")
+            n += 1
+        else:
+            anchors[r["doc_id"]] = (sh, r["published_at"])
+            for k in keys:
+                buckets.setdefault(k, []).append(r["doc_id"])
+    return n
 
 
 def _title_key(title: str | None) -> str | None:
@@ -179,38 +195,48 @@ def _title_key(title: str | None) -> str | None:
     return t if len(t) >= 25 else None
 
 
-def title_copies(rows: list[dict], uf: _UF, kinds: dict, days: int = 3) -> int:
-    groups: dict[tuple, list[dict]] = {}
-    for r in rows:
+def title_copies(rows: list[dict], g: _Groups, window_h: float = 72) -> int:
+    """Same language, same normalized title, another outlet, within ``window_h`` of the
+    anchor. Mostly GDELT rows without text. Joins the anchor's text group if it has one."""
+    by_key: dict[tuple, list[dict]] = {}
+    for r in _by_time(rows):
         k = _title_key(r.get("title"))
         if k:
-            groups.setdefault((r.get("language"), k), []).append(r)
+            by_key.setdefault((r.get("language"), k), []).append(r)
+    window = dt.timedelta(hours=window_h)
     n = 0
-    for g in groups.values():
-        g = [r for r in g if r["published_at"]]
-        g.sort(key=lambda r: r["published_at"])
-        for a, b in zip(g, g[1:]):
-            if (b["published_at"] - a["published_at"]).days <= days and a["source_domain"] != b["source_domain"]:
-                uf.union(a["doc_id"], b["doc_id"])
-                kinds.setdefault(a["doc_id"], "title"); kinds.setdefault(b["doc_id"], "title")
-                n += 1
+    for rs in by_key.values():
+        anchor = None
+        for r in rs:
+            if anchor is None or r["published_at"] - anchor["published_at"] > window:
+                anchor = r
+                continue
+            if r["source_domain"] == anchor["source_domain"] or r["doc_id"] in g.of:
+                continue
+            g.add(g.of.get(anchor["doc_id"], anchor["doc_id"]), r["doc_id"], "title")
+            n += 1
     return n
 
 
-def crosslang_copies(rows: list[dict], uf: _UF, kinds: dict, threshold: float = 0.88, days: int = 2,
-                     model_name: str = "paraphrase-multilingual-MiniLM-L12-v2") -> int:
+LINK_SCHEMA = pa.schema([("doc_a", pa.string()), ("doc_b", pa.string()), ("similarity", pa.float32()),
+                         ("hours", pa.float32())])
+
+
+def crosslang_links(rows: list[dict], threshold: float = 0.88, hours: float = 48,
+                    model_name: str = "paraphrase-multilingual-MiniLM-L12-v2") -> list[dict]:
+    """Pairs of titles in different languages with the same meaning within ``hours``.
+    Kept as a separate edge table, never merged into copy groups: in a topic-filtered
+    corpus similar titles often mean the same topic, not the same story."""
     from sentence_transformers import SentenceTransformer
     import numpy as np
     rs = [r for r in rows if r.get("title") and r["published_at"]]
     if not rs:
-        return 0
-    model = SentenceTransformer(model_name)
+        return []
+    model = SentenceTransformer(model_name, device="cpu")
     emb = model.encode([r["title"] for r in rs], batch_size=128, normalize_embeddings=True, show_progress_bar=False)
     t = np.array([r["published_at"].timestamp() for r in rs])
     order = np.argsort(t)
-    n = 0
-    window = days * 86400
-    j0 = 0
+    out, j0, window = [], 0, hours * 3600
     for ii, i in enumerate(order):
         while t[order[j0]] < t[i] - window:
             j0 += 1
@@ -220,41 +246,66 @@ def crosslang_copies(rows: list[dict], uf: _UF, kinds: dict, threshold: float = 
         sims = emb[cand] @ emb[i]
         for j, s in zip(cand, sims):
             if s >= threshold and rs[j]["language"] != rs[i]["language"]:
-                uf.union(rs[i]["doc_id"], rs[j]["doc_id"])
-                kinds.setdefault(rs[i]["doc_id"], "crosslang"); kinds.setdefault(rs[j]["doc_id"], "crosslang")
-                n += 1
-    return n
+                out.append({"doc_a": rs[j]["doc_id"], "doc_b": rs[i]["doc_id"], "similarity": float(s),
+                            "hours": float((t[i] - t[j]) / 3600)})
+    return out
 
 
 COPY_SCHEMA = pa.schema([
     ("doc_id", pa.string()), ("group_id", pa.string()), ("group_size", pa.int32()),
-    ("kind", pa.string()), ("first_doc_id", pa.string()), ("wire_credit", pa.list_(pa.string())),
+    ("group_outlets", pa.int32()), ("kind", pa.string()), ("first_doc_id", pa.string()),
+    ("hours_after_first", pa.float32()), ("wire_credit", pa.list_(pa.string())),
 ])
 
 
-def copies(rows: list[dict], crosslang: bool = False) -> tuple[list[dict], dict]:
-    uf, kinds = _UF(), {}
-    stats = {"text_pairs": text_copies(rows, uf, kinds), "title_pairs": title_copies(rows, uf, kinds)}
-    if crosslang:
-        stats["crosslang_pairs"] = crosslang_copies(rows, uf, kinds)
+def copies(rows: list[dict], skip: set[str] = frozenset(), window_h: float = 72) -> tuple[list[dict], dict]:
+    g = _Groups()
+    stats = {"text_members": text_copies(rows, g, window_h=window_h, skip=skip),
+             "title_members": title_copies(rows, g, window_h=window_h)}
     by_id = {r["doc_id"]: r for r in rows}
     groups: dict[str, list[str]] = {}
-    for d in kinds:
-        groups.setdefault(uf.find(d), []).append(d)
+    for d, gid in g.of.items():
+        groups.setdefault(gid, []).append(d)
     out = []
-    far = dt.datetime.max.replace(tzinfo=dt.timezone.utc)
     for gid, members in groups.items():
-        first = min(members, key=lambda d: (by_id[d]["published_at"] or far, d))
+        t0 = by_id[gid]["published_at"]
+        outlets = len({by_id[d]["source_domain"] for d in members})
         for d in members:
-            out.append({"doc_id": d, "group_id": gid, "group_size": len(members), "kind": kinds[d],
-                        "first_doc_id": first, "wire_credit": wire_credit(by_id[d].get("text")) or None})
+            t = by_id[d]["published_at"]
+            out.append({"doc_id": d, "group_id": gid, "group_size": len(members), "group_outlets": outlets,
+                        "kind": g.kind[d], "first_doc_id": gid,
+                        "hours_after_first": (t - t0).total_seconds() / 3600 if t and t0 else None,
+                        "wire_credit": wire_credit(by_id[d].get("text")) or None})
     stats["groups"] = len(groups)
+    stats["largest_group"] = max((len(m) for m in groups.values()), default=0)
     stats["articles_in_groups"] = len(out)
     stats["credited"] = sum(1 for r in rows if wire_credit(r.get("text")))
     return out, stats
 
 
-def build(roots: list[str | Path], out: str | Path, crosslang: bool = False) -> dict:
+def _git_sha() -> str | None:
+    import subprocess
+    try:
+        return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                              cwd=Path(__file__).parent, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build(roots: list[str | Path], out: str | Path, crosslang: bool = False, quality_pass: bool = True,
+          base: str | Path = ".") -> dict:
+    """Merge, fix times and texts (``fimi.quality``), find copies, and write
+    ``articles.parquet``, ``doc_meta.parquet``, ``copies.parquet``,
+    ``crosslang_links.parquet`` (with ``crosslang``) and ``manifest.json``."""
+    import json
     roots = [Path(r) for r in roots]
     out = Path(out)
     rejected: set[str] = set()
@@ -262,10 +313,36 @@ def build(roots: list[str | Path], out: str | Path, crosslang: bool = False) -> 
         f = root / "direct" / "rejected.txt"
         if f.exists():
             rejected |= set(f.read_text().split())
-    rows, stats = merge(read_rows(roots), rejected)
+    inputs = sorted(f for root in roots for f in (root / "articles").rglob("*.parquet"))
+    raw = read_rows(roots)
+    gdelt_seen = {r["doc_id"]: r["published_at"] for r in raw
+                  if r["collection_method"] == "gdelt" and r.get("published_at")}
+    rows, stats = merge(raw, rejected)
+    del raw
     out.mkdir(parents=True, exist_ok=True)
+    templates: set[str] = set()
+    if quality_pass:
+        from . import quality
+        meta, qstats = quality.run(rows, gdelt_seen, Path(base))
+        stats.update({f"quality_{k}": v for k, v in qstats.items()})
+        templates = {m["doc_id"] for m in meta if m["text_status"] == "extraction_failed"}
+        pq.write_table(pa.Table.from_pylist(meta, schema=quality.META_SCHEMA), out / "doc_meta.parquet")
+    rows.sort(key=lambda r: (r["published_at"] or dt.datetime.max.replace(tzinfo=dt.timezone.utc), r["doc_id"]))
     pq.write_table(to_table(rows), out / "articles.parquet")
-    cp, cstats = copies(rows, crosslang)
+    cp, cstats = copies(rows, skip=templates)
     pq.write_table(pa.Table.from_pylist(cp, schema=COPY_SCHEMA), out / "copies.parquet")
     stats.update(cstats)
+    if crosslang:
+        links = crosslang_links(rows)
+        pq.write_table(pa.Table.from_pylist(links, schema=LINK_SCHEMA), out / "crosslang_links.parquet")
+        stats["crosslang_links"] = len(links)
+    manifest = {
+        "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "git_sha": _git_sha(), "roots": [str(r) for r in roots], "crosslang": crosslang,
+        "quality_pass": quality_pass, "inputs": len(inputs),
+        "inputs_sha256": hashlib.sha256("".join(_sha256(f) for f in inputs).encode()).hexdigest(),
+        "outputs": {f.name: _sha256(f) for f in sorted(out.glob("*.parquet"))},
+        "stats": stats,
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     return stats
