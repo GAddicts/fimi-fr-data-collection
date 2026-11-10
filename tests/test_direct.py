@@ -312,3 +312,12 @@ def test_fallback_on_errors_not_refusals_and_seeds(tmp_path):
     rows = {r["url"]: r for f in (tmp_path / "articles").rglob("*.parquet") for r in pq.ParquetFile(f).read().to_pylist()}
     assert blocked not in rows and rows[seed_url]["collection_method"] == "html"
     assert rep.seeded == 1 and rep.refused == 1
+
+
+def test_german_topic_terms_match_inside_compounds():
+    from fimi.config import Keywords
+    from fimi.collectors.direct.match import Matcher
+    kw = Keywords(("Frankreich",), ("Proteste",), topic_infix=True)
+    assert Matcher(kw).terms("Schülerproteste in Frankreich") == (["Frankreich"], ["Proteste"])
+    plain = Keywords(("Frankreich",), ("Proteste",))
+    assert Matcher(plain).terms("Schülerproteste in Frankreich") == (["Frankreich"], [])

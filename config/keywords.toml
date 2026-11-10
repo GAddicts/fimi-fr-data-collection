@@ -8,35 +8,41 @@
 # The scrapers match terms as word prefixes, so some ru/uk entries are stems
 # ("забастовк", "демонстрац") that cover every case ending. English "strike" is
 # only used in labour phrases: on its own it mostly matched military strikes.
+#
+# 10 Nov 2026: added plural and inflected forms the prefix match missed (review
+# measured hundreds of collected docs per language using them), pupils as a
+# topic (lycéens is in 2,369 French docs), and German infix matching.
 
 [fr]
 place = ["France", "Macron", "Paris", "Élysée", "Matignon"]
-topic = ["grève", "manifestation", "manifestants", "étudiants", "mobilisation", "pouvoir d'achat", "coût de la vie", "prix du carburant", "émeutes", "casseurs"]
+topic = ["grève", "manifestation", "manifestants", "étudiants", "lycéens", "lycéennes", "mobilisation", "pouvoir d'achat", "coût de la vie", "prix du carburant", "émeutes", "casseurs"]
 
 [en]
 place = ["France", "French", "Macron", "Paris"]
-topic = ["protest", "protesters", "general strike", "on strike", "national strike", "nationwide strike", "rail strike", "transport strike", "strike action", "walkout", "industrial action", "students", "cost of living", "fuel prices", "riots", "unrest", "demonstration"]
+topic = ["protest", "protesters", "general strike", "on strike", "national strike", "nationwide strike", "rail strike", "transport strike", "strike action", "walkout", "industrial action", "students", "pupils", "demonstrators", "demonstrations", "rally", "rallies", "cost of living", "fuel prices", "riots", "unrest", "demonstration"]
 
 [de]
+# German builds compounds (Schülerproteste, Massenproteste): topic terms also match inside a word.
+topic_infix = true
 place = ["Frankreich", "französisch", "Macron", "Paris"]
-topic = ["Protest", "Proteste", "Streik", "Studenten", "Demonstration", "Lebenshaltungskosten", "Spritpreise", "Krawalle", "Unruhen"]
+topic = ["Protest", "Proteste", "Streik", "Studenten", "Schüler", "Demonstranten", "Kundgebung", "Generalstreik", "Demonstration", "Lebenshaltungskosten", "Spritpreise", "Krawalle", "Unruhen"]
 
 [es]
-place = ["Francia", "francés", "Macron", "París"]
-topic = ["protesta", "protestas", "huelga", "estudiantes", "manifestación", "coste de la vida", "precio del combustible", "disturbios"]
+place = ["Francia", "francés", "francesa", "franceses", "Macron", "París"]
+topic = ["protesta", "protestas", "huelga", "estudiantes", "manifestación", "manifestaciones", "manifestantes", "coste de la vida", "precio del combustible", "disturbios"]
 
 [it]
-place = ["Francia", "francese", "Macron", "Parigi"]
-topic = ["protesta", "proteste", "sciopero", "studenti", "manifestazione", "carovita", "costo della vita", "prezzo del carburante", "scontri"]
+place = ["Francia", "francese", "francesi", "Macron", "Parigi"]
+topic = ["protesta", "proteste", "sciopero", "studenti", "manifestazione", "manifestazioni", "manifestanti", "corteo", "cortei", "carovita", "costo della vita", "prezzo del carburante", "scontri"]
 
 [pl]
-place = ["Francja", "Francji", "francuski", "Macron", "Paryż", "Paryżu"]
-topic = ["protest", "protesty", "strajk", "studenci", "demonstracja", "koszty życia", "ceny paliw", "zamieszki"]
+place = ["Francja", "Francji", "francuski", "francuska", "Macron", "Paryż", "Paryżu"]
+topic = ["protest", "protesty", "strajk", "studenci", "uczniowie", "demonstracja", "demonstracje", "demonstracji", "strajku", "protestów", "koszty życia", "ceny paliw", "zamieszki", "zamieszek"]
 
 [uk]
-place = ["Франція", "Франції", "Францію", "француз", "Макрон", "Париж"]
-topic = ["протест", "страйк", "студент", "демонстрац", "мітинг", "заворушення", "заворушень", "безлад", "ціни на пальне", "ціни на бензин", "подорожчання"]
+place = ["Франція", "Франції", "Францію", "Францією", "француз", "Макрон", "Париж"]
+topic = ["протест", "страйк", "студент", "школяр", "демонстрац", "мітинг", "заворушення", "заворушень", "безлад", "ціни на пальне", "ціни на бензин", "подорожчання"]
 
 [ru]
 place = ["Франция", "Франции", "Францию", "Францией", "француз", "Макрон", "Париж"]
-topic = ["протест", "забастовк", "студент", "демонстрац", "митинг", "беспорядк", "манифестац", "цены на топливо", "цены на бензин", "подорожание"]
+topic = ["протест", "забастовк", "студент", "школьник", "демонстрац", "митинг", "беспорядк", "манифестац", "цены на топливо", "цены на бензин", "подорожание"]

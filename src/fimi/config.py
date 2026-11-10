@@ -13,6 +13,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 class Keywords:
     place: tuple[str, ...]
     topic: tuple[str, ...]
+    topic_infix: bool = False  # topic terms may start inside a word (German compounds)
 
     @property
     def all(self) -> tuple[str, ...]:
@@ -22,7 +23,8 @@ class Keywords:
 def load_keywords(path: str | Path | None = None) -> dict[str, Keywords]:
     with open(path or CONFIG_DIR / "keywords.toml", "rb") as f:
         raw = tomllib.load(f)
-    return {lang: Keywords(tuple(v["place"]), tuple(v["topic"])) for lang, v in raw.items()}
+    return {lang: Keywords(tuple(v["place"]), tuple(v["topic"]), bool(v.get("topic_infix", False)))
+            for lang, v in raw.items()}
 
 
 def registry_key(domain: str, path_prefix: str = "") -> str:
