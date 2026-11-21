@@ -466,7 +466,8 @@ def select_outlets(registry: dict, *, keys: list[str] | None = None, statuses: l
                    methods: list[str] | None = None, include_validation: bool = True) -> list[Outlet]:
     out = []
     for key, row in registry.items():
-        if keys and key not in keys and row["domain"] not in keys:
+        # a bare domain picks its prefixed editions too, unless it is itself a registry key
+        if keys and key not in keys and (row["domain"] not in keys or row["domain"] in registry):
             continue
         if statuses and row.get("status") not in statuses:
             continue

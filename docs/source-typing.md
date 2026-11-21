@@ -19,7 +19,15 @@ compatibility, but analysis should group by `control` and `alignment`.
 | `western_external` | Publicly funded broadcasters aimed at foreign audiences, and Euronews | France 24, RFI, DW, BBC Russian, RFE/RL, Swissinfo |
 | `domestic_public` | Public service media for their own country | franceinfo, RTBF, Suspilne, RaiNews |
 | `exile_independent` | Independent outlets of Russia or Belarus working from abroad | Meduza, Novaya Gazeta Europe, The Insider, Zerkalo |
+| `fr_state` | The French state itself (only the foreign ministry, as a comparator for official statements) | diplomatie.gouv.fr |
 | `private` | Everything else | |
+
+`source_type` values added 21 Nov: `fimi_known` for sites attributed to a foreign
+information operation (the Pravda / Portal Kombat network: control
+`ru_state_aligned`, alignment `hyperpartisan_fringe`); `amplifier` for foreign
+partisan outlets that amplified the protests (Breitbart, Daily Wire, Daily Signal,
+GB News, i24NEWS), a separate group and not FIMI; `official` for ministry and
+embassy statements, with control set by the state that speaks.
 
 ## alignment: how the outlet leans
 

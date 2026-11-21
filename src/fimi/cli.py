@@ -56,6 +56,7 @@ def cmd_direct(args) -> int:
     outlets = select_outlets(registry, keys=args.outlet.split(",") if args.outlet else None,
                              statuses=args.status.split(",") if args.status else None,
                              methods=args.method.split(",") if args.method else None)
+    outlets = [o for o in outlets if o.row.get("planned_method") != "telegram"]  # fimi telegram
     if not outlets:
         sys.exit("no outlets match; check --outlet/--status/--method against config/sources.csv")
     end = args.end or dt.datetime.now(dt.timezone.utc).date()
@@ -101,6 +102,34 @@ def cmd_ccindex(args) -> int:
         print(f"{r.key[:28]:28} captures {r.entries_in_window:7} cands {r.candidates:6} seed {r.seeded:5} "
               f"text {r.relevant:5} title {r.title_only:5} off-topic {r.not_relevant:5}  {r.note[:60]}")
     print(f"\nreport: {args.out}/ccindex/report.csv")
+    return 0
+
+
+def cmd_telegram(args) -> int:
+    from .collectors.direct import select_outlets
+    from .collectors.telegram import TelegramCollector
+    registry = load_registry(args.registry)
+    outlets = [o for o in select_outlets(registry, keys=args.channel.split(",") if args.channel else None)
+               if o.row["domain"] == "t.me" and o.prefix]
+    if not outlets:
+        sys.exit("no Telegram channels match; registry rows need domain t.me and path_prefix /<channel>")
+    end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    for r in TelegramCollector(args.out, registry=registry, interval=args.interval).collect(outlets, args.start, end):
+        print(f"t.me/{r['channel'][:30]:30} pages {r['pages']:4} in window {r['posts_in_window']:6} "
+              f"kept {r['kept']:5}  {r['note'][:60]}")
+    return 0
+
+
+def cmd_factcheck_api(args) -> int:
+    import os
+    from .collectors.factcheck_api import collect
+    key = os.environ.get("FACTCHECK_API_KEY")
+    if not key:
+        sys.exit("set FACTCHECK_API_KEY (a Google Cloud API key with the Fact Check Tools API enabled)")
+    end = args.end or dt.datetime.now(dt.timezone.utc).date()
+    files, stats = collect(key, args.out, args.start, end)
+    print(stats)
+    print(f"wrote {len(files)} files under {args.out}/articles")
     return 0
 
 
@@ -181,6 +210,21 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     c.add_argument("--out", default="data")
     c.set_defaults(func=cmd_ccindex)
+
+    t = sub.add_parser("telegram", help="public Telegram channels from the t.me/s web preview")
+    t.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
+    t.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
+    t.add_argument("--channel", help="comma-separated registry keys, e.g. t.me/rybar (default: all t.me rows)")
+    t.add_argument("--interval", type=float, default=2.0, help="seconds between requests to t.me")
+    t.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
+    t.add_argument("--out", default="data")
+    t.set_defaults(func=cmd_telegram)
+
+    f = sub.add_parser("factcheck-api", help="ClaimReview fact-checks from the Google Fact Check Tools API")
+    f.add_argument("--start", type=_date, default=dt.date(2026, 9, 1))
+    f.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
+    f.add_argument("--out", default="data/factcheck")
+    f.set_defaults(func=cmd_factcheck_api)
 
     m = sub.add_parser("corpus", help="merge all collectors into one table and find wire copies")
     m.add_argument("roots", nargs="*", default=["data", "data/gdelt", "data/warp", "data/warp-ru"],

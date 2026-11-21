@@ -321,3 +321,30 @@ def test_german_topic_terms_match_inside_compounds():
     assert Matcher(kw).terms("Schülerproteste in Frankreich") == (["Frankreich"], ["Proteste"])
     plain = Keywords(("Frankreich",), ("Proteste",))
     assert Matcher(plain).terms("Schülerproteste in Frankreich") == (["Frankreich"], [])
+
+
+def test_telegram_preview_parsing():
+    from fimi.collectors.telegram import first_line, parse_page
+    page = """<html><body>
+    <div class="tgme_widget_message_wrap"><div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="rybar/101">
+      <div class="tgme_widget_message_forwarded_from">Forwarded from <a class="tgme_widget_message_forwarded_from_name">Other</a></div>
+      <div class="tgme_widget_message_text js-message_text" dir="auto">Франция: протесты в Париже<br/>Вторая строка</div>
+      <a class="tgme_widget_message_date" href="https://t.me/rybar/101"><time datetime="2026-10-18T10:15:00+00:00" class="time">10:15</time></a>
+    </div></div>
+    <div class="tgme_widget_message_wrap"><div class="tgme_widget_message js-widget_message" data-post="rybar/100">
+      <a class="tgme_widget_message_date" href="https://t.me/rybar/100"><time datetime="2026-10-17T09:00:00+00:00" class="time">09:00</time></a>
+    </div></div></body></html>"""
+    posts = parse_page(page)
+    assert [p["id"] for p in posts] == [100, 101]
+    p = posts[1]
+    assert p["url"] == "https://t.me/rybar/101" and p["forwarded_from"] == "Other"
+    assert p["text"] == "Франция: протесты в Париже\nВторая строка"
+    assert p["published_at"].isoformat() == "2026-10-18T10:15:00+00:00"
+    assert posts[0]["text"] is None
+    assert first_line(p["text"]) == "Франция: протесты в Париже"
+
+
+def test_telegram_channel_is_a_registry_source():
+    from fimi.config import load_registry, lookup_source
+    reg = load_registry()
+    assert lookup_source(reg, "https://t.me/rybar/101")["planned_method"] == "telegram"

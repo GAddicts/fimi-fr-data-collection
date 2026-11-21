@@ -45,6 +45,7 @@ RU_STATE = {"rt.com", "francais.rt.com", "de.rt.com", "actualidad-rt.com", "russ
             "fr.sputniknews.africa", "sputniknews.lat", "ria.ru", "inosmi.ru", "tass.com", "tass.ru", "rg.ru",
             "vesti.ru", "1tv.ru", "tvzvezda.ru", "iz.ru", "lenta.ru"}
 RU_STATE_ALIGNED = {"vz.ru", "kp.ru", "tsargrad.tv"}
+FR_STATE = {"diplomatie.gouv.fr"}
 UA_STATE = {"ukrinform.ua", "united24media.com"}
 DOMESTIC_PUBLIC = {"suspilne.media", "francetvinfo.fr", "rtbf.be", "rtve.es", "tagesschau.de", "zdf.de",
                    "zdfheute.de", "rainews.it", "polskieradio.pl", "tvp.info", "bbc.co.uk", "orf.at", "srf.ch",
@@ -78,6 +79,12 @@ def code(row: dict, counts: Counter | None, text_counts: Counter | None) -> dict
         ev.append("state-aligned private owner, not state-owned")
     elif dom in UA_STATE:
         control = "ua_state"
+    elif st == "fimi_known":
+        control = "ru_state_aligned"
+        ev.append("attributed to a Russian information operation (Viginum: Portal Kombat)")
+    elif st == "official":
+        control = ("ru_state" if ctry == "RU" else "fr_state" if dom in FR_STATE
+                   else "ua_state" if ctry == "UA" else "other_state_foreign")
     elif st == "state_foreign":
         control = "other_state_foreign"
     elif st == "intl_broadcaster" or dom in EURONEWS:
@@ -90,11 +97,11 @@ def code(row: dict, counts: Counter | None, text_counts: Counter | None) -> dict
         control = "exile_independent"
     else:
         control = "private"
-    if control in ("ru_state", "other_state_foreign", "ua_state"):
+    if control in ("ru_state", "other_state_foreign", "ua_state", "fr_state"):
         alignment = "state"
-    elif st == "fringe":
+    elif st in ("fringe", "fimi_known"):
         alignment = "hyperpartisan_fringe"
-    elif st == "partisan" or control == "ru_state_aligned":
+    elif st in ("partisan", "amplifier") or control == "ru_state_aligned":
         alignment = "partisan"
     else:
         alignment = "reference"

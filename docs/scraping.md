@@ -150,3 +150,17 @@ agencies each text credits (AFP, Reuters, TASS, ...).
 Relevance rules (8 Nov): French outlets need only a topic term (they rarely name
 France); English "strike" counts only in labour phrases ("general strike",
 "on strike", ...), since alone it mostly matched military strikes.
+
+### Sources added 21 Nov (research review)
+
+- Pravda network (`fimi_known`), Iranian, Algerian and Chinese state media, RT in
+  French and Sputnik Afrique, fact-check desks, foreign amplifiers (`amplifier`)
+  and ministries (`official`) are registry rows like any other outlet; `fimi direct`
+  probes and collects them. Domains came from published reports and are verified
+  by the probe.
+- `fimi telegram` reads public channels from the `t.me/s/<channel>` web preview
+  (no account, robots.txt obeyed). Channels are registry rows with `domain = t.me`
+  and `path_prefix = /<channel>`.
+- `fimi factcheck-api` pulls ClaimReview fact-checks about the protests from the
+  Google Fact Check Tools API (needs `FACTCHECK_API_KEY`); rows are the
+  validation set, not news coverage.
