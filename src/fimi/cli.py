@@ -114,7 +114,7 @@ def cmd_telegram(args) -> int:
     if not outlets:
         sys.exit("no Telegram channels match; registry rows need domain t.me and path_prefix /<channel>")
     end = args.end or dt.datetime.now(dt.timezone.utc).date()
-    for r in TelegramCollector(args.out, registry=registry, interval=args.interval).collect(outlets, args.start, end):
+    for r in TelegramCollector(args.out, registry=registry, interval=args.interval, max_pages=args.max_pages).collect(outlets, args.start, end):
         print(f"t.me/{r['channel'][:30]:30} pages {r['pages']:4} in window {r['posts_in_window']:6} "
               f"kept {r['kept']:5}  {r['note'][:60]}")
     return 0
@@ -216,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--end", type=_date, help="inclusive, default today (UTC)")
     t.add_argument("--channel", help="comma-separated registry keys, e.g. t.me/rybar (default: all t.me rows)")
     t.add_argument("--interval", type=float, default=2.0, help="seconds between requests to t.me")
+    t.add_argument("--max-pages", type=int, default=400, help="preview pages (about 20 posts each) per channel")
     t.add_argument("--registry", help="source registry CSV (default config/sources.csv)")
     t.add_argument("--out", default="data")
     t.set_defaults(func=cmd_telegram)
