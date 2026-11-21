@@ -21,6 +21,9 @@ SOURCE_TYPES = (
     "state_foreign",  # non-EU state media in our languages: Al Jazeera, TRT, CGTN, HispanTV, APS
     "exile",  # independent Russian-language outlets based abroad
     "factcheck",  # fact-checkers and trackers: a validation set, not news coverage
+    "fimi_known",  # sites attributed to a foreign information operation (Pravda / Portal Kombat network)
+    "amplifier",  # foreign partisan outlets that amplified the protests (Breitbart, GB News): not FIMI
+    "official",  # government statements: foreign ministries and embassies
     "unknown",
 )
 """``unknown`` is for domains an aggregator found that the registry does not
